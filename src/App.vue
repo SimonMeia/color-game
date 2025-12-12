@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { motion } from 'motion-v'
 import { ref } from 'vue'
 
 const size = 5
@@ -10,10 +11,21 @@ const differentColor = ref('#ff0000')
 const differentIndex = ref(0)
 const score = ref(0)
 const message = ref('')
+const gameKey = ref(0) // Pour forcer le re-render avec animations
+const selectedIndex = ref<number | null>(null)
+const isAnimating = ref(false)
+const isDisappearing = ref(false)
+const gameState = ref<'playing' | 'success' | 'fail'>('playing') // État du jeu
 
 function updateGameColors() {
   console.log('New base color:', baseColor.value)
   mainColor.value = baseColor.value
+
+  // Réinitialiser les états
+  selectedIndex.value = null
+  isAnimating.value = false
+  isDisappearing.value = false
+  gameState.value = 'playing' // Remettre en mode jeu
 
   // Convertir la couleur hex en RGB
   const r = parseInt(mainColor.value.slice(1, 3), 16)
@@ -33,6 +45,9 @@ function updateGameColors() {
 
   // Choisir un index aléatoire pour la case différente (entre 0 et size*size-1)
   differentIndex.value = Math.floor(Math.random() * (size * size))
+
+  // Incrémenter la clé pour forcer l'animation
+  gameKey.value++
 }
 
 function getBoxColor(lineIndex: number, colIndex: number) {
@@ -41,32 +56,43 @@ function getBoxColor(lineIndex: number, colIndex: number) {
 }
 
 function handleBoxClick(lineIndex: number, colIndex: number) {
+  if (isAnimating.value) return // Empêcher les clics pendant l'animation
+
   const index = (lineIndex - 1) * size + (colIndex - 1)
+  isAnimating.value = true
+  selectedIndex.value = index
 
-  if (index === differentIndex.value) {
-    // Bonne réponse !
-    score.value++
-    message.value = '✅ Bravo !'
+  // Étape 3: Animation de sélection avec bounce
+  setTimeout(() => {
+    // Étape 4: Afficher si c'est juste ou faux
+    if (index === differentIndex.value) {
+      // Bonne réponse !
+      score.value++
+      message.value = '✅ Bravo !'
+      gameState.value = 'success'
 
-    // Augmenter légèrement la difficulté
-    if (difficulty.value < 100) {
-      difficulty.value = Math.min(100, difficulty.value + 2)
+      // Augmenter légèrement la difficulté
+      if (difficulty.value < 100) {
+        difficulty.value = Math.min(100, difficulty.value + 2)
+      }
+    } else {
+      // Mauvaise réponse
+      message.value = '❌ Raté !'
+      score.value = Math.max(0, score.value - 1)
+      gameState.value = 'fail'
     }
+  }, 400)
 
-    // Générer un nouveau jeu après un court délai
-    setTimeout(() => {
-      message.value = ''
-      updateGameColors()
-    }, 500)
-  } else {
-    // Mauvaise réponse
-    message.value = '❌ Raté !'
-    score.value = Math.max(0, score.value - 1)
+  // Étape 5: Animation de disparition
+  setTimeout(() => {
+    isDisappearing.value = true
+  }, 1200)
 
-    setTimeout(() => {
-      message.value = ''
-    }, 1000)
-  }
+  // Étape 6: Changement de couleur et recommencer
+  setTimeout(() => {
+    message.value = ''
+    updateGameColors()
+  }, 1700)
 }
 
 function randomColor() {
@@ -126,23 +152,63 @@ updateGameColors()
       </div>
     </section>
 
-    <section class="bg-blue-100 h-full rounded-xl flex flex-col">
+    <section
+      class="h-full rounded-xl flex flex-col transition-colors duration-300"
+      :class="{
+        'bg-gray-300': gameState === 'playing',
+        'bg-green-400': gameState === 'success',
+        'bg-red-400': gameState === 'fail',
+      }"
+    >
       <h1 class="text-center my-4 text-2xl">Game</h1>
 
       <div class="text-center mb-4">
         <p class="text-xl font-bold">Score: {{ score }}</p>
-        <p v-if="message" class="text-2xl font-bold mt-2">{{ message }}</p>
       </div>
 
       <div class="flex flex-col items-center justify-center grow">
-        <div v-for="line in size" :key="line" class="flex gap-4 mb-4">
-          <div
+        <div v-for="line in size" :key="`line-${line}-${gameKey}`" class="flex gap-4 mb-4">
+          <component
+            :is="motion.div"
             v-for="col in size"
-            :key="col"
-            class="size-16 rounded-lg cursor-pointer"
-            :style="{ backgroundColor: getBoxColor(line, col) }"
+            :key="`col-${col}-${gameKey}`"
+            :initial="{ scale: 0, opacity: 0 }"
+            :animate="
+              isDisappearing
+                ? { scale: 0, opacity: 0 }
+                : selectedIndex === (line - 1) * size + (col - 1)
+                  ? { scale: 1.2, opacity: 1 }
+                  : { scale: 1, opacity: 1 }
+            "
+            :transition="
+              isDisappearing
+                ? {
+                    duration: 0.3,
+                    delay: ((line - 1) * size + (col - 1)) * 0.02,
+                    type: 'spring',
+                    bounce: 0.3,
+                  }
+                : selectedIndex === (line - 1) * size + (col - 1)
+                  ? {
+                      type: 'spring',
+                      bounce: 0.7,
+                      duration: 0.4,
+                    }
+                  : {
+                      duration: 0.3,
+                      delay: ((line - 1) * size + (col - 1)) * 0.02,
+                      type: 'spring',
+                      bounce: 0.25,
+                    }
+            "
+            class="game-box size-16 rounded-lg cursor-pointer"
+            :class="{ 'is-animating': isAnimating }"
+            :style="{
+              backgroundColor: getBoxColor(line, col),
+              pointerEvents: isAnimating ? 'none' : 'auto',
+            }"
             @click="handleBoxClick(line, col)"
-          ></div>
+          ></component>
         </div>
       </div>
     </section>
