@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:color_game/answer_feedback.dart';
 import 'package:color_game/board_motion.dart';
 import 'package:color_game/game.dart';
 import 'package:color_game/main.dart';
@@ -37,7 +38,6 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      expect(find.text('10 × 10'), findsOneWidget);
       final bottomRight = find.byKey(const ValueKey('tile-99'));
       expect(bottomRight.hitTestable(), findsOneWidget);
       await tester.tap(bottomRight);
@@ -102,7 +102,7 @@ void main() {
     expect(exit[2].offset, 0);
     expect(exit[4].offset, 1);
     await tester.pumpAndSettle();
-    expect(find.text('Manche 2'), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('score'))).data, '1');
     await tester.tap(find.byTooltip('Accueil'));
     await tester.pumpAndSettle();
   });
@@ -166,7 +166,7 @@ void main() {
     await tester.tap(find.text('Jouer'));
     await tester.pump();
     expect(find.byType(BoardMotionTile), findsNothing);
-    expect(find.text('Manche 1'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tile-8')), findsOneWidget);
     await tester.tap(find.byTooltip('Accueil'));
     await tester.pumpAndSettle();
   });
@@ -217,7 +217,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 330));
         await tester.pumpAndSettle();
       }
-      expect(find.text('Manche 4'), findsOneWidget);
       final score = tester.widget<Text>(find.byKey(const ValueKey('score')));
       expect(score.data, '2');
       expect(score.style!.fontSize, greaterThanOrEqualTo(40));
@@ -237,6 +236,55 @@ void main() {
       await tester.tap(find.byTooltip('Accueil'));
       await tester.pumpAndSettle();
       expect(find.text('Record 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'feedback enters and leaves quickly without an idle instruction',
+    (tester) async {
+      final expected = GameSession(Random(52), mode: GameMode.sprint);
+      await tester.pumpWidget(
+        ColorGameApp(
+          initialRecord: 0,
+          saveRecord: (_) async {},
+          now: () => Duration.zero,
+          random: Random(52),
+        ),
+      );
+      await tester.tap(find.text('Jouer'));
+      await tester.pumpAndSettle();
+      expect(find.text('Touche la case qui change de nuance.'), findsNothing);
+      expect(find.text('Manche 1'), findsNothing);
+      expect(find.text('3 × 3'), findsNothing);
+
+      for (final answer in [Answer.correct, Answer.wrong]) {
+        final board = expected.board;
+        final index = answer == Answer.correct
+            ? board.target
+            : (board.target + 1) % board.playableCells.length;
+        final label = answer == Answer.correct ? 'Bien vu !' : 'Raté !';
+        await tester.tap(find.byKey(ValueKey('tile-$index')));
+        await tester.pump();
+        expect(find.text(label), findsOneWidget);
+
+        final opacity = find.descendant(
+          of: find.byType(AnswerFeedback),
+          matching: find.byType(Opacity),
+        );
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(tester.widget<Opacity>(opacity).opacity, 1);
+
+        await tester.pump(const Duration(milliseconds: 170));
+        expect(tester.widget<Opacity>(opacity).opacity, inExclusiveRange(0, 1));
+
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(find.text(label), findsNothing);
+        expected.select(index);
+        expected.nextRound();
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.byTooltip('Accueil'));
+      await tester.pumpAndSettle();
     },
   );
 

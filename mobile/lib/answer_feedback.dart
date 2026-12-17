@@ -12,41 +12,47 @@ class AnswerFeedback extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final result = answer;
-    return Semantics(
+    if (result == null) return const SizedBox.shrink();
+
+    final correct = result == Answer.correct;
+    final banner = Semantics(
       liveRegion: true,
-      child: result == null
-          ? const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                'Touche la case qui change de nuance.',
-                textAlign: TextAlign.center,
-              ),
-            )
-          : TweenAnimationBuilder<double>(
-              key: ValueKey(result),
-              tween: Tween(begin: 0.0, end: 1.0),
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 210),
-              builder: (context, progress, child) {
-                final ease = Curves.easeOutCubic.transform(progress);
-                if (result == Answer.correct) {
-                  return Transform.translate(
-                    offset: Offset(0, 8 * (1 - ease)),
-                    child: Transform.scale(
-                      scale:
-                          0.88 + 0.12 * Curves.easeOutBack.transform(progress),
-                      child: child,
-                    ),
-                  );
-                }
-                return Transform.translate(
-                  offset: Offset(7 * (1 - ease) * sin(4 * pi * progress), 0),
-                  child: child,
-                );
-              },
-              child: _AnswerBanner(correct: result == Answer.correct),
+      child: _AnswerBanner(correct: correct),
+    );
+    if (MediaQuery.disableAnimationsOf(context)) return banner;
+
+    return TweenAnimationBuilder<double>(
+      key: ValueKey(result),
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: const Duration(milliseconds: 360),
+      builder: (context, progress, child) {
+        if (progress == 1) return const SizedBox.shrink();
+
+        final entrance = const Interval(0, 0.42).transform(progress);
+        final exit = const Interval(
+          0.64,
+          1,
+          curve: Curves.easeInCubic,
+        ).transform(progress);
+        final ease = Curves.easeOutCubic.transform(entrance);
+        final shake = correct ? 0.0 : 7 * (1 - ease) * sin(4 * pi * entrance);
+        final lift = correct ? 8 * (1 - ease) : 0.0;
+        final scale = correct
+            ? 0.88 + 0.12 * Curves.easeOutBack.transform(entrance)
+            : 1.0;
+
+        return Opacity(
+          opacity: (0.65 + 0.35 * ease) * (1 - exit),
+          child: Transform.translate(
+            offset: Offset(shake, lift - 10 * exit),
+            child: Transform.scale(
+              scale: scale * (1 - 0.07 * exit),
+              child: child,
             ),
+          ),
+        );
+      },
+      child: banner,
     );
   }
 }

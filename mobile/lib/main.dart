@@ -15,7 +15,6 @@ import 'sprint_hud.dart';
 const _paper = Color(0xfff7f5ee);
 const _ink = Color(0xff20231e);
 const _muted = Color(0xff565b51);
-const _line = Color(0xffd9d8cd);
 const _lime = Color(0xffe4eeac);
 // Keep the key used by the original timed mode so existing records carry over.
 const _recordKey = 'sprint_record';
@@ -533,25 +532,6 @@ class _Play extends StatelessWidget {
             score: game.score,
             correct: game.answer == Answer.correct,
           ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 540),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'Manche ${game.round}',
-                  style: const TextStyle(fontWeight: FontWeight.w800),
-                ),
-                Text(
-                  '${board.size} × ${board.size}',
-                  style: const TextStyle(color: _muted),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Divider(height: 1, color: _line),
           const SizedBox(height: 8),
           ValueListenableBuilder(
             valueListenable: sprintTime,
