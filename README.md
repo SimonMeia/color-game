@@ -1,48 +1,42 @@
-# color-game
+# Color Game
 
-This template should help get you started developing with Vue 3 in Vite.
+Jeu de nuances en Flutter. Trouve la case différente avant la fin du chrono.
+Tu démarres avec 10 secondes. Une bonne réponse donne 1 point et 1 seconde
+supplémentaire. Le record est enregistré sur l’appareil et le jeu fonctionne
+hors ligne.
 
-## Recommended IDE Setup
+## Développement
 
-[VS Code](https://code.visualstudio.com/) + [Vue (Official)](https://marketplace.visualstudio.com/items?itemName=Vue.volar) (and disable Vetur).
-
-## Recommended Browser Setup
-
-- Chromium-based browsers (Chrome, Edge, Brave, etc.):
-  - [Vue.js devtools](https://chromewebstore.google.com/detail/vuejs-devtools/nhdogjmejiglipccpnnnanhbledajbpd) 
-  - [Turn on Custom Object Formatter in Chrome DevTools](http://bit.ly/object-formatters)
-- Firefox:
-  - [Vue.js devtools](https://addons.mozilla.org/en-US/firefox/addon/vue-js-devtools/)
-  - [Turn on Custom Object Formatter in Firefox DevTools](https://fxdx.dev/firefox-devtools-custom-object-formatters/)
-
-## Type Support for `.vue` Imports in TS
-
-TypeScript cannot handle type information for `.vue` imports by default, so we replace the `tsc` CLI with `vue-tsc` for type checking. In editors, we need [Volar](https://marketplace.visualstudio.com/items?itemName=Vue.volar) to make the TypeScript language service aware of `.vue` types.
-
-## Customize configuration
-
-See [Vite Configuration Reference](https://vite.dev/config/).
-
-## Project Setup
+Le projet Flutter se lance depuis la racine du dépôt.
 
 ```sh
-npm install
+flutter pub get
+flutter run
+flutter analyze
+flutter test
 ```
 
-### Compile and Hot-Reload for Development
+Le [prototype Vue](https://github.com/SimonMeia/color-game/tree/archive/vue-prototype)
+est conservé dans une branche d’archive.
+
+## APK Android
+
+Les versions prêtes à installer sont disponibles dans les
+[releases GitHub](https://github.com/SimonMeia/color-game/releases).
+La V1 utilise la signature de développement pour la distribution directe sur GitHub.
 
 ```sh
-npm run dev
+flutter build apk --release
 ```
 
-### Type-Check, Compile and Minify for Production
+Pour une compilation avec Rustrak, passer un fichier de configuration local à
+`--dart-define-from-file`, avec les clés `SENTRY_DSN` et
+`SENTRY_ENVIRONMENT`. Sans DSN, aucune télémétrie n’est activée.
 
-```sh
-npm run build
-```
+## Télémétrie
 
-### Lint with [ESLint](https://eslint.org/)
-
-```sh
-npm run lint
-```
+Rustrak reçoit les erreurs et exceptions, des événements de début et de fin de
+partie, ainsi que le score final. L’application ne renseigne aucun compte ou
+identifiant de joueur et n’enregistre ni captures d’écran ni replays. Les
+remontées peuvent échouer en l’absence de réseau sans gêner le jeu ni
+l’enregistrement du record.
