@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'answer_feedback.dart';
 import 'board_motion.dart';
 import 'game.dart';
 import 'motion_picker.dart';
@@ -16,19 +17,17 @@ const _ink = Color(0xff20231e);
 const _muted = Color(0xff565b51);
 const _line = Color(0xffd9d8cd);
 const _lime = Color(0xffe4eeac);
-const _recordKey = 'classic_record';
-const _sprintRecordKey = 'sprint_record';
+// Keep the key used by the original timed mode so existing records carry over.
+const _recordKey = 'sprint_record';
 const _motionKey = 'board_motion';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = SharedPreferencesAsync();
   var record = 0;
-  var sprintRecord = 0;
   BoardPattern? motion = defaultBoardPattern;
   try {
     record = await preferences.getInt(_recordKey) ?? 0;
-    sprintRecord = await preferences.getInt(_sprintRecordKey) ?? 0;
     final stored = await preferences.getStringList(_motionKey);
     // Older builds saved [entrance, exit]. Keep their chosen exit motif.
     motion = decodeBoardPattern(
@@ -40,9 +39,6 @@ Future<void> main() async {
   runApp(
     ColorGameApp(
       initialRecord: record,
-      initialSprintRecord: sprintRecord,
-      saveSprintRecord: (record) =>
-          preferences.setInt(_sprintRecordKey, record),
       saveRecord: (record) => preferences.setInt(_recordKey, record),
       initialMotion: motion,
       saveMotion: (motion) => preferences.setStringList(_motionKey, [
@@ -57,8 +53,6 @@ class ColorGameApp extends StatelessWidget {
     super.key,
     required this.initialRecord,
     required this.saveRecord,
-    this.initialSprintRecord = 0,
-    this.saveSprintRecord,
     this.now,
     this.initialMotion = defaultBoardPattern,
     this.saveMotion,
@@ -66,8 +60,6 @@ class ColorGameApp extends StatelessWidget {
   });
 
   final int initialRecord;
-  final int initialSprintRecord;
-  final Future<void> Function(int)? saveSprintRecord;
   final Duration Function()? now;
   final Future<void> Function(int) saveRecord;
   final BoardPattern? initialMotion;
@@ -99,8 +91,6 @@ class ColorGameApp extends StatelessWidget {
       ),
       home: _GameScreen(
         initialRecord: initialRecord,
-        initialSprintRecord: initialSprintRecord,
-        saveSprintRecord: saveSprintRecord,
         now: now,
         saveRecord: saveRecord,
         initialMotion: initialMotion,
@@ -118,16 +108,12 @@ class _GameScreen extends StatefulWidget {
     required this.initialRecord,
     required this.saveRecord,
     required this.initialMotion,
-    required this.initialSprintRecord,
-    required this.saveSprintRecord,
     required this.now,
     required this.saveMotion,
     this.random,
   });
 
   final int initialRecord;
-  final int initialSprintRecord;
-  final Future<void> Function(int)? saveSprintRecord;
   final Duration Function()? now;
   final Future<void> Function(int) saveRecord;
   final BoardPattern? initialMotion;
@@ -154,7 +140,6 @@ class _GameScreenState extends State<_GameScreen>
   late int _record = widget.initialRecord;
   _Page _page = _Page.home;
   GameSession? _game;
-  late int _sprintRecord = widget.initialSprintRecord;
   final _stopwatch = Stopwatch()..start();
   final _sprintTime = ValueNotifier(SprintClock.startingTime);
   SprintClock? _sprintClock;
@@ -164,7 +149,6 @@ class _GameScreenState extends State<_GameScreen>
   bool _foreground = true;
 
   Duration get _now => widget.now?.call() ?? _stopwatch.elapsed;
-  bool get _isSprint => _game?.mode == GameMode.sprint;
 
   @override
   void initState() {
@@ -190,7 +174,6 @@ class _GameScreenState extends State<_GameScreen>
   void _resumeSprint() {
     if (!_foreground ||
         !_sprintStarted ||
-        !_isSprint ||
         _page != _Page.playing ||
         _sprintTick != null) {
       return;
@@ -221,11 +204,10 @@ class _GameScreenState extends State<_GameScreen>
     _feedback?.cancel();
     _motionController.stop();
     final score = _game!.score;
-    if (score > _sprintRecord) {
-      _sprintRecord = score;
+    if (score > _record) {
+      _record = score;
       _newRecord = true;
-      final save = widget.saveSprintRecord;
-      if (save != null) _saveRecord(save, score);
+      _saveRecord(widget.saveRecord, score);
     }
     setState(() {
       _motion = null;
@@ -237,24 +219,22 @@ class _GameScreenState extends State<_GameScreen>
     _updateSprint();
     if (_page != _Page.playing) return;
     setState(() => _motion = null);
-    if (_isSprint) {
-      _sprintStarted = true;
-      _resumeSprint();
-    }
+    _sprintStarted = true;
+    _resumeSprint();
   }
 
   Timer? _feedback;
   bool _newRecord = false;
   Future<void> _pendingSave = Future.value();
 
-  void _start([GameMode mode = GameMode.classic]) {
+  void _start() {
     _feedback?.cancel();
     _stopSprint();
     _sprintStarted = false;
-    _sprintClock = mode == GameMode.sprint ? SprintClock() : null;
-    if (_sprintClock case final clock?) _sprintTime.value = clock.remaining;
+    _sprintClock = SprintClock();
+    _sprintTime.value = SprintClock.startingTime;
     setState(() {
-      _game = GameSession(_random, mode: mode);
+      _game = GameSession(_random, mode: GameMode.sprint);
       _newRecord = false;
       _page = _Page.playing;
     });
@@ -333,46 +313,34 @@ class _GameScreenState extends State<_GameScreen>
   void _finishRound() {
     _updateSprint();
     if (_page != _Page.playing) return;
-    final game = _game!;
-    final nextRound = game.hasNextRound;
     final exitPattern = _motion?.pattern;
     setState(() {
       _motion = null;
-      if (nextRound) {
-        game.nextRound();
-      } else {
-        _page = _Page.result;
-      }
+      _game!.nextRound();
     });
-    if (nextRound) {
-      _animateBoard(BoardMotionDirection.entrance, pairedPattern: exitPattern);
-    }
+    _animateBoard(BoardMotionDirection.entrance, pairedPattern: exitPattern);
   }
 
   void _select(int index) {
-    if (_motion != null || (_isSprint && !_foreground)) return;
+    if (_motion != null || !_foreground) return;
     _updateSprint();
     if (_page != _Page.playing) return;
     final game = _game!;
     final answer = game.select(index);
     if (answer == null) return;
     if (answer == Answer.correct) {
-      unawaited(HapticFeedback.lightImpact());
-      if (_isSprint) {
-        final clock = _sprintClock!;
-        clock.reward();
-        _sprintTime.value = clock.remaining;
-      } else if (game.score > _record) {
-        _record = game.score;
-        _newRecord = true;
-        _saveRecord(widget.saveRecord, _record);
-      }
+      unawaited(HapticFeedback.mediumImpact());
+      final clock = _sprintClock!;
+      clock.reward();
+      _sprintTime.value = clock.remaining;
+    } else {
+      unawaited(HapticFeedback.selectionClick());
     }
     setState(() {});
     _feedback = Timer(
       answer == Answer.correct
-          ? const Duration(milliseconds: 190)
-          : Duration(milliseconds: _isSprint ? 230 : 700),
+          ? const Duration(milliseconds: 230)
+          : const Duration(milliseconds: 300),
       () {
         _updateSprint();
         if (_page == _Page.playing) _animateBoard(BoardMotionDirection.exit);
@@ -419,41 +387,32 @@ class _GameScreenState extends State<_GameScreen>
                   onPressed: _goHome,
                   icon: const Icon(Icons.arrow_back_rounded),
                 ),
-          title: Text(
-            _page != _Page.home && _isSprint ? 'Sprint' : 'Color Game',
-            style: const TextStyle(fontWeight: FontWeight.w800),
+          title: const Text(
+            'Color Game',
+            style: TextStyle(fontWeight: FontWeight.w800),
           ),
           actions: [
             Padding(
               padding: const EdgeInsets.only(right: 18),
-              child: _Record(
-                value: _page != _Page.home && _isSprint
-                    ? _sprintRecord
-                    : _record,
-              ),
+              child: _Record(value: _record),
             ),
           ],
         ),
         body: SafeArea(
           top: false,
           child: switch (_page) {
-            _Page.home => _Welcome(
-              onPlay: _start,
-              onSprint: () => _start(GameMode.sprint),
-              onAnimations: _chooseMotion,
-            ),
+            _Page.home => _Welcome(onPlay: _start, onAnimations: _chooseMotion),
             _Page.playing => _Play(
               game: _game!,
               onSelect: _select,
               motion: _motion,
               progress: _motionController,
-              sprintTime: _isSprint ? _sprintTime : null,
+              sprintTime: _sprintTime,
             ),
             _Page.result => _Result(
               score: _game!.score,
               newRecord: _newRecord,
-              isSprint: _isSprint,
-              onReplay: () => _start(_game!.mode),
+              onReplay: _start,
             ),
           },
         ),
@@ -484,14 +443,9 @@ class _Record extends StatelessWidget {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome({
-    required this.onPlay,
-    required this.onSprint,
-    required this.onAnimations,
-  });
+  const _Welcome({required this.onPlay, required this.onAnimations});
 
   final VoidCallback onPlay;
-  final VoidCallback onSprint;
   final VoidCallback onAnimations;
 
   @override
@@ -502,19 +456,12 @@ class _Welcome extends StatelessWidget {
       Text('Trouve la case\ndifférente', style: _titleStyle(context)),
       const SizedBox(height: 10),
       const Text(
-        'Une seule case change de nuance.\nCombien en trouveras-tu à la suite ?',
+        '10 secondes au départ.\nChaque bonne réponse te rend 1 seconde.',
         textAlign: TextAlign.center,
         style: TextStyle(color: _muted, fontSize: 16, height: 1.45),
       ),
       const SizedBox(height: 20),
       FilledButton(onPressed: onPlay, child: const Text('Jouer')),
-      const SizedBox(height: 8),
-      OutlinedButton.icon(
-        onPressed: onSprint,
-        style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-        icon: const Icon(Icons.timer_outlined),
-        label: const Text('Sprint · 10 s'),
-      ),
       const SizedBox(height: 8),
       TextButton.icon(
         onPressed: onAnimations,
@@ -561,7 +508,7 @@ class _Play extends StatelessWidget {
   });
 
   final GameSession game;
-  final ValueNotifier<Duration>? sprintTime;
+  final ValueNotifier<Duration> sprintTime;
   final ValueChanged<int> onSelect;
   final ({
     BoardMotionDirection direction,
@@ -582,36 +529,35 @@ class _Play extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
       child: Column(
         children: [
+          _ScoreDisplay(
+            score: game.score,
+            correct: game.answer == Answer.correct,
+          ),
+          const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Flexible(
-                  child: Text(
-                    'Manche ${game.round}',
-                    style: const TextStyle(fontWeight: FontWeight.w800),
-                  ),
+                Text(
+                  'Manche ${game.round}',
+                  style: const TextStyle(fontWeight: FontWeight.w800),
                 ),
                 Text(
                   '${board.size} × ${board.size}',
                   style: const TextStyle(color: _muted),
                 ),
-                Flexible(
-                  child: Text('Score ${game.score}', textAlign: TextAlign.end),
-                ),
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           const Divider(height: 1, color: _line),
-          if (sprintTime case final time?) ...[
-            const SizedBox(height: 12),
-            ValueListenableBuilder(
-              valueListenable: time,
-              builder: (context, value, child) => SprintHud(time: value),
-            ),
-          ],
+          const SizedBox(height: 8),
+          ValueListenableBuilder(
+            valueListenable: sprintTime,
+            builder: (context, value, child) => SprintHud(time: value),
+          ),
+          const SizedBox(height: 8),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -662,33 +608,51 @@ class _Play extends StatelessWidget {
               },
             ),
           ),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              switch (game.answer) {
-                Answer.correct =>
-                  sprintTime == null ? 'Bien vu !' : '+1 point · +1 s',
-                Answer.wrong =>
-                  sprintTime == null
-                      ? 'La case différente est entourée.'
-                      : 'Raté, manche suivante !',
-                null =>
-                  sprintTime == null
-                      ? 'Touche la case qui change de nuance.'
-                      : 'Bonne réponse, +1 point et +1 s',
-              },
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                color: _muted,
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 540, minHeight: 50),
+            child: Center(child: AnswerFeedback(answer: game.answer)),
           ),
         ],
       ),
     );
   }
+}
+
+class _ScoreDisplay extends StatelessWidget {
+  const _ScoreDisplay({required this.score, required this.correct});
+
+  final int score;
+  final bool correct;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Score $score',
+    excludeSemantics: true,
+    child: Column(
+      children: [
+        const Text(
+          'Score',
+          style: TextStyle(color: _muted, fontWeight: FontWeight.w700),
+        ),
+        AnimatedScale(
+          scale: correct && !MediaQuery.disableAnimationsOf(context) ? 1.12 : 1,
+          duration: const Duration(milliseconds: 170),
+          curve: Curves.easeOutCubic,
+          child: Text(
+            '$score',
+            key: const ValueKey('score'),
+            style: TextStyle(
+              color: correct ? const Color(0xff466014) : _ink,
+              fontSize: 48,
+              height: 1,
+              fontWeight: FontWeight.w900,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _Tile extends StatelessWidget {
@@ -757,11 +721,9 @@ class _Result extends StatelessWidget {
     required this.score,
     required this.newRecord,
     required this.onReplay,
-    required this.isSprint,
   });
 
   final int score;
-  final bool isSprint;
   final bool newRecord;
   final VoidCallback onReplay;
 
@@ -782,11 +744,9 @@ class _Result extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 12),
-      Text(
-        isSprint
-            ? 'Points · Temps écoulé'
-            : (score == 1 ? 'case trouvée' : 'cases trouvées'),
-        style: const TextStyle(fontSize: 17, color: _muted),
+      const Text(
+        'Points · Temps écoulé',
+        style: TextStyle(fontSize: 17, color: _muted),
       ),
       const SizedBox(height: 36),
       FilledButton(onPressed: onReplay, child: const Text('Rejouer')),
