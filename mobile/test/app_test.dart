@@ -218,6 +218,7 @@ void main() {
             : (board.target + 1) % board.playableCells.length;
         await tester.tap(find.byKey(ValueKey('tile-$index')));
         await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
         expect(
           find.text(answer == Answer.correct ? 'Bien vu !' : 'Raté !'),
           findsOneWidget,
@@ -277,7 +278,7 @@ void main() {
   );
 
   testWidgets(
-    'feedback holds on the playable board and a new answer replaces it',
+    'feedback holds, then the next answer pushes it out of the slot',
     (tester) async {
       final expected = GameSession(Random(52), mode: GameMode.sprint);
       await tester.pumpWidget(
@@ -313,29 +314,38 @@ void main() {
 
       final fade = find.descendant(
         of: find.byType(AnswerFeedback),
-        matching: find.byType(FadeTransition),
+        matching: find.byType(Opacity),
       );
       await answer(true);
       await advanceBoard();
       expect(find.text('Bien vu !'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 450));
-      expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+      expect(tester.widget<Opacity>(fade).opacity, 1);
       await tester.pump(const Duration(milliseconds: 75));
       await tester.pump(const Duration(milliseconds: 65));
-      expect(
-        tester.widget<FadeTransition>(fade).opacity.value,
-        inExclusiveRange(0, 1),
-      );
+      expect(tester.widget<Opacity>(fade).opacity, inExclusiveRange(0, 1));
       await tester.pumpAndSettle();
       expect(find.text('Bien vu !'), findsNothing);
 
       await answer(false);
       await advanceBoard();
-      expect(find.text('Raté !'), findsOneWidget);
+      final older = find.text('Raté !');
+      final newer = find.text('Bien vu !');
+      final restingY = tester.getCenter(older).dy;
       await answer(true);
-      expect(find.text('Raté !'), findsNothing);
-      expect(find.text('Bien vu !'), findsOneWidget);
-      await tester.pump(const Duration(milliseconds: 550));
+      expect(older, findsOneWidget);
+      expect(newer, findsOneWidget);
+      expect(tester.getCenter(newer).dy, greaterThan(restingY));
+
+      await tester.pump(const Duration(milliseconds: 95));
+      expect(tester.getCenter(older).dy, lessThan(restingY));
+      expect(tester.getCenter(newer).dy, greaterThan(restingY));
+
+      await tester.pump(const Duration(milliseconds: 120));
+      expect(older, findsNothing);
+      expect(tester.getCenter(newer).dy, closeTo(restingY, 2));
+
+      await tester.pump(const Duration(milliseconds: 335));
       expect(find.text('Bien vu !'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Accueil'));

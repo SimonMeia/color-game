@@ -250,7 +250,7 @@ class _GameScreenState extends State<_GameScreen>
     final banner = _banner;
     if (banner == null) return const SizedBox.shrink();
     return AnswerFeedback(
-      key: ObjectKey(banner.id),
+      id: banner.id,
       answer: banner.answer,
       leaving: banner.leaving,
       onDismissed: () {
