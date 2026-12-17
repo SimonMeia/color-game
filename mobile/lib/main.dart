@@ -21,16 +21,14 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = SharedPreferencesAsync();
   var record = 0;
-  MotionChoice motion = defaultMotionChoice;
+  BoardPattern? motion = defaultBoardPattern;
   try {
     record = await preferences.getInt(_recordKey) ?? 0;
     final stored = await preferences.getStringList(_motionKey);
-    if (stored != null && stored.length == 2) {
-      motion = (
-        entrance: _decodePattern(stored[0], defaultMotionChoice.entrance),
-        exit: _decodePattern(stored[1], defaultMotionChoice.exit),
-      );
-    }
+    // Older builds saved [entrance, exit]. Keep their chosen exit motif.
+    motion = decodeBoardPattern(
+      stored == null || stored.isEmpty ? null : stored.last,
+    );
   } on PlatformException catch (error) {
     debugPrint('Lecture des préférences impossible : ${error.message}');
   }
@@ -40,30 +38,26 @@ Future<void> main() async {
       saveRecord: (record) => preferences.setInt(_recordKey, record),
       initialMotion: motion,
       saveMotion: (motion) => preferences.setStringList(_motionKey, [
-        motion.entrance?.name ?? 'random',
-        motion.exit?.name ?? 'random',
+        motion?.name ?? randomPatternName,
       ]),
     ),
   );
 }
-
-BoardPattern? _decodePattern(String name, BoardPattern fallback) =>
-    name == 'random' ? null : BoardPattern.values.asNameMap()[name] ?? fallback;
 
 class ColorGameApp extends StatelessWidget {
   const ColorGameApp({
     super.key,
     required this.initialRecord,
     required this.saveRecord,
-    this.initialMotion = defaultMotionChoice,
+    this.initialMotion = defaultBoardPattern,
     this.saveMotion,
     this.random,
   });
 
   final int initialRecord;
   final Future<void> Function(int) saveRecord;
-  final MotionChoice initialMotion;
-  final Future<void> Function(MotionChoice)? saveMotion;
+  final BoardPattern? initialMotion;
+  final Future<void> Function(BoardPattern?)? saveMotion;
   final Random? random;
 
   @override
@@ -113,8 +107,8 @@ class _GameScreen extends StatefulWidget {
 
   final int initialRecord;
   final Future<void> Function(int) saveRecord;
-  final MotionChoice initialMotion;
-  final Future<void> Function(MotionChoice)? saveMotion;
+  final BoardPattern? initialMotion;
+  final Future<void> Function(BoardPattern?)? saveMotion;
   final Random? random;
 
   @override
@@ -125,10 +119,15 @@ class _GameScreenState extends State<_GameScreen>
     with SingleTickerProviderStateMixin {
   late final _random = widget.random ?? Random();
   final _motionRandom = Random();
-  late MotionChoice _motionChoice = widget.initialMotion;
+  late BoardPattern? _motionChoice = widget.initialMotion;
   late final _motionController = AnimationController(vsync: this)
     ..addStatusListener(_onMotionStatus);
-  ({BoardMotionDirection direction, List<double> offsets})? _motion;
+  ({
+    BoardMotionDirection direction,
+    BoardPattern pattern,
+    List<double> offsets,
+  })?
+  _motion;
   Future<void> _pendingMotionSave = Future.value();
   late int _record = widget.initialRecord;
   _Page _page = _Page.home;
@@ -157,7 +156,7 @@ class _GameScreenState extends State<_GameScreen>
   }
 
   Future<void> _chooseMotion() async {
-    final choice = await showModalBottomSheet<MotionChoice>(
+    final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -165,37 +164,40 @@ class _GameScreenState extends State<_GameScreen>
       builder: (context) => MotionPicker(initialChoice: _motionChoice),
     );
     if (!mounted || choice == null) return;
-    _motionChoice = choice;
+    final pattern = decodeBoardPattern(choice);
+    _motionChoice = pattern;
     final save = widget.saveMotion;
     if (save == null) return;
     _pendingMotionSave = _pendingMotionSave.then((_) async {
       try {
-        await save(choice);
+        await save(pattern);
       } catch (error) {
         debugPrint('Enregistrement des animations impossible : $error');
       }
     });
   }
 
-  void _animateBoard(BoardMotionDirection direction) {
+  void _animateBoard(
+    BoardMotionDirection direction, {
+    BoardPattern? pairedPattern,
+  }) {
     if (MediaQuery.disableAnimationsOf(context)) {
       if (direction == BoardMotionDirection.exit) _finishRound();
       return;
     }
 
-    final choice = direction == BoardMotionDirection.entrance
-        ? _motionChoice.entrance
-        : _motionChoice.exit;
     final pattern =
-        choice ??
+        pairedPattern ??
+        _motionChoice ??
         BoardPattern.values[_motionRandom.nextInt(BoardPattern.values.length)];
     setState(() {
       _motion = (
         direction: direction,
-        offsets: pattern.offsets(_game!.board.size),
+        pattern: pattern,
+        offsets: direction.offsetsFor(pattern, _game!.board.size),
       );
     });
-    _motionController.duration = direction.duration;
+    _motionController.duration = BoardMotionDirection.duration;
     _motionController.forward(from: 0);
   }
 
@@ -211,6 +213,7 @@ class _GameScreenState extends State<_GameScreen>
   void _finishRound() {
     final game = _game!;
     final correct = game.answer == Answer.correct;
+    final exitPattern = _motion?.pattern;
     setState(() {
       _motion = null;
       if (correct) {
@@ -219,7 +222,9 @@ class _GameScreenState extends State<_GameScreen>
         _page = _Page.result;
       }
     });
-    if (correct) _animateBoard(BoardMotionDirection.entrance);
+    if (correct) {
+      _animateBoard(BoardMotionDirection.entrance, pairedPattern: exitPattern);
+    }
   }
 
   void _select(int index) {
@@ -398,7 +403,12 @@ class _Play extends StatelessWidget {
 
   final ClassicGame game;
   final ValueChanged<int> onSelect;
-  final ({BoardMotionDirection direction, List<double> offsets})? motion;
+  final ({
+    BoardMotionDirection direction,
+    BoardPattern pattern,
+    List<double> offsets,
+  })?
+  motion;
   final Animation<double> progress;
 
   @override

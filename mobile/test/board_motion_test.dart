@@ -45,4 +45,18 @@ void main() {
       }
     }
   });
+  test('each entrance reverses its corresponding exit for every size', () {
+    for (final pattern in BoardPattern.values) {
+      for (var size = 3; size <= 10; size++) {
+        final exit = BoardMotionDirection.exit.offsetsFor(pattern, size);
+        final entrance = BoardMotionDirection.entrance.offsetsFor(
+          pattern,
+          size,
+        );
+        for (var index = 0; index < size * size; index++) {
+          expect(entrance[index] + exit[index], closeTo(1, 1e-10));
+        }
+      }
+    }
+  });
 }

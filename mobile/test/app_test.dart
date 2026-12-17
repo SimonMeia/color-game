@@ -3,7 +3,7 @@ import 'dart:math';
 import 'package:color_game/board_motion.dart';
 import 'package:color_game/game.dart';
 import 'package:color_game/main.dart';
-import 'package:color_game/motion_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -106,58 +106,97 @@ void main() {
     },
   );
 
-  testWidgets(
-    'picker applies separate entrance and exit ordering to the game',
-    (tester) async {
-      final choices = <MotionChoice>[];
-      final expected = ClassicGame(Random(19));
-      await tester.pumpWidget(
-        ColorGameApp(
-          initialRecord: 0,
-          saveRecord: (_) async {},
-          saveMotion: (choice) async => choices.add(choice),
-          random: Random(19),
-        ),
-      );
+  testWidgets('picker applies one pattern and reverses the entrance order', (
+    tester,
+  ) async {
+    final choices = <BoardPattern?>[];
+    final expected = ClassicGame(Random(19));
+    await tester.pumpWidget(
+      ColorGameApp(
+        initialRecord: 0,
+        saveRecord: (_) async {},
+        saveMotion: (choice) async => choices.add(choice),
+        random: Random(19),
+      ),
+    );
 
-      await tester.tap(find.text('Animations'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Vague diagonale'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Spirale').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Rejouer l’aperçu'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Appliquer'));
-      await tester.pumpAndSettle();
-      expect(choices, [
-        (entrance: BoardPattern.spiral, exit: BoardPattern.corners),
-      ]);
+    await tester.tap(find.text('Animations'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Coins opposés'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Spirale').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rejouer l’aperçu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Appliquer'));
+    await tester.pumpAndSettle();
+    expect(choices, [BoardPattern.spiral]);
 
-      await tester.tap(find.text('Jouer'));
-      await tester.pump();
-      final tiles = find.byType(BoardMotionTile);
-      final entrance = tester.widgetList<BoardMotionTile>(tiles).toList();
-      expect(entrance, hasLength(9));
-      expect(entrance[2].offset, 0);
-      expect(entrance[4].offset, 1);
-      final target = find.byKey(ValueKey('tile-${expected.board.target}'));
-      await tester.tapAt(tester.getCenter(target));
-      await tester.pump();
-      expect(find.text('Score 0'), findsOneWidget);
+    await tester.tap(find.text('Jouer'));
+    await tester.pump();
+    final tiles = find.byType(BoardMotionTile);
+    final entrance = tester.widgetList<BoardMotionTile>(tiles).toList();
+    expect(entrance, hasLength(9));
+    expect(entrance[2].offset, 1);
+    expect(entrance[4].offset, 0);
+    final target = find.byKey(ValueKey('tile-${expected.board.target}'));
+    await tester.tapAt(tester.getCenter(target));
+    await tester.pump();
+    expect(find.text('Score 0'), findsOneWidget);
 
-      await tester.pumpAndSettle();
-      await tester.tap(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 195));
+    final exit = tester.widgetList<BoardMotionTile>(tiles).toList();
+    expect(exit.first.direction, BoardMotionDirection.exit);
+    expect(exit[2].offset, 0);
+    expect(exit[4].offset, 1);
+    await tester.pumpAndSettle();
+    expect(find.text('Manche 2'), findsOneWidget);
+  });
+
+  testWidgets('random reuses the exit pattern even when the next grid grows', (
+    tester,
+  ) async {
+    final expected = ClassicGame(Random(19));
+    await tester.pumpWidget(
+      ColorGameApp(
+        initialRecord: 0,
+        saveRecord: (_) async {},
+        initialMotion: null,
+        random: Random(19),
+      ),
+    );
+    await tester.tap(find.text('Jouer'));
+    await tester.pumpAndSettle();
+    final tiles = find.byType(BoardMotionTile);
+    for (var score = 0; score < 4; score++) {
+      await tester.tap(find.byKey(ValueKey('tile-${expected.board.target}')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 195));
       final exit = tester.widgetList<BoardMotionTile>(tiles).toList();
-      expect(exit.first.direction, BoardMotionDirection.exit);
-      expect(exit[2].offset, 0);
-      expect(exit[6].offset, 0);
+      final offsets = exit.map((tile) => tile.offset).toList();
+      final pattern = BoardPattern.values.singleWhere(
+        (pattern) => listEquals(pattern.offsets(expected.board.size), offsets),
+      );
+
+      expected.select(expected.board.target);
+      expected.nextRound();
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(
+        BoardMotionDirection.duration + const Duration(milliseconds: 16),
+      );
+      await tester.pump();
+      final entrance = tester.widgetList<BoardMotionTile>(tiles).toList();
+      expect(entrance.first.direction, BoardMotionDirection.entrance);
+      expect(
+        entrance.map((tile) => tile.offset),
+        BoardMotionDirection.entrance.offsetsFor(pattern, expected.board.size),
+      );
       await tester.pumpAndSettle();
-      expect(find.text('Manche 2'), findsOneWidget);
-    },
-  );
+    }
+  });
 
   testWidgets('reduced motion skips board transitions', (tester) async {
     tester.platformDispatcher.accessibilityFeaturesTestValue =

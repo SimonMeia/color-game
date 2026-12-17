@@ -60,13 +60,25 @@ enum BoardPattern {
 }
 
 enum BoardMotionDirection {
-  entrance(Duration(milliseconds: 350)),
-  exit(Duration(milliseconds: 220));
+  entrance,
+  exit;
 
-  const BoardMotionDirection(this.duration);
+  static const duration = Duration(milliseconds: 280);
 
-  final Duration duration;
+  List<double> offsetsFor(BoardPattern pattern, int size) {
+    final offsets = pattern.offsets(size);
+    return this == entrance
+        ? [for (final offset in offsets) 1 - offset]
+        : offsets;
+  }
 }
+
+const defaultBoardPattern = BoardPattern.corners;
+const randomPatternName = 'random';
+
+BoardPattern? decodeBoardPattern(String? name) => name == randomPatternName
+    ? null
+    : BoardPattern.values.asNameMap()[name] ?? defaultBoardPattern;
 
 class BoardMotionTile extends StatelessWidget {
   const BoardMotionTile({
@@ -85,7 +97,7 @@ class BoardMotionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enters = direction == BoardMotionDirection.entrance;
-    final spread = enters ? 0.53 : 0.48;
+    const spread = 0.53;
     final start = offset * spread;
 
     return AnimatedBuilder(
@@ -95,7 +107,7 @@ class BoardMotionTile extends StatelessWidget {
         final fraction = Interval(
           start,
           start + (1 - spread),
-          curve: enters ? Curves.easeOutCubic : Curves.easeInCubic,
+          curve: enters ? Curves.easeOutCubic : Curves.easeOutCubic.flipped,
         ).transform(progress.value);
         final visibility = enters ? fraction : 1 - fraction;
         return Opacity(
