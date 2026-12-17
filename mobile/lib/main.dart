@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'board_motion.dart';
 import 'game.dart';
+import 'motion_picker.dart';
 
 const _paper = Color(0xfff7f5ee);
 const _ink = Color(0xff20231e);
@@ -13,34 +15,55 @@ const _muted = Color(0xff565b51);
 const _line = Color(0xffd9d8cd);
 const _lime = Color(0xffe4eeac);
 const _recordKey = 'classic_record';
+const _motionKey = 'board_motion';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final preferences = SharedPreferencesAsync();
   var record = 0;
+  MotionChoice motion = defaultMotionChoice;
   try {
     record = await preferences.getInt(_recordKey) ?? 0;
+    final stored = await preferences.getStringList(_motionKey);
+    if (stored != null && stored.length == 2) {
+      motion = (
+        entrance: _decodePattern(stored[0], defaultMotionChoice.entrance),
+        exit: _decodePattern(stored[1], defaultMotionChoice.exit),
+      );
+    }
   } on PlatformException catch (error) {
-    debugPrint('Lecture du record impossible : ${error.message}');
+    debugPrint('Lecture des préférences impossible : ${error.message}');
   }
   runApp(
     ColorGameApp(
       initialRecord: record,
       saveRecord: (record) => preferences.setInt(_recordKey, record),
+      initialMotion: motion,
+      saveMotion: (motion) => preferences.setStringList(_motionKey, [
+        motion.entrance?.name ?? 'random',
+        motion.exit?.name ?? 'random',
+      ]),
     ),
   );
 }
+
+BoardPattern? _decodePattern(String name, BoardPattern fallback) =>
+    name == 'random' ? null : BoardPattern.values.asNameMap()[name] ?? fallback;
 
 class ColorGameApp extends StatelessWidget {
   const ColorGameApp({
     super.key,
     required this.initialRecord,
     required this.saveRecord,
+    this.initialMotion = defaultMotionChoice,
+    this.saveMotion,
     this.random,
   });
 
   final int initialRecord;
   final Future<void> Function(int) saveRecord;
+  final MotionChoice initialMotion;
+  final Future<void> Function(MotionChoice)? saveMotion;
   final Random? random;
 
   @override
@@ -69,6 +92,8 @@ class ColorGameApp extends StatelessWidget {
       home: _GameScreen(
         initialRecord: initialRecord,
         saveRecord: saveRecord,
+        initialMotion: initialMotion,
+        saveMotion: saveMotion,
         random: random,
       ),
     );
@@ -81,19 +106,30 @@ class _GameScreen extends StatefulWidget {
   const _GameScreen({
     required this.initialRecord,
     required this.saveRecord,
+    required this.initialMotion,
+    required this.saveMotion,
     this.random,
   });
 
   final int initialRecord;
   final Future<void> Function(int) saveRecord;
+  final MotionChoice initialMotion;
+  final Future<void> Function(MotionChoice)? saveMotion;
   final Random? random;
 
   @override
   State<_GameScreen> createState() => _GameScreenState();
 }
 
-class _GameScreenState extends State<_GameScreen> {
+class _GameScreenState extends State<_GameScreen>
+    with SingleTickerProviderStateMixin {
   late final _random = widget.random ?? Random();
+  final _motionRandom = Random();
+  late MotionChoice _motionChoice = widget.initialMotion;
+  late final _motionController = AnimationController(vsync: this)
+    ..addStatusListener(_onMotionStatus);
+  ({BoardMotionDirection direction, List<double> offsets})? _motion;
+  Future<void> _pendingMotionSave = Future.value();
   late int _record = widget.initialRecord;
   _Page _page = _Page.home;
   ClassicGame? _game;
@@ -108,14 +144,86 @@ class _GameScreenState extends State<_GameScreen> {
       _newRecord = false;
       _page = _Page.playing;
     });
+    _animateBoard(BoardMotionDirection.entrance);
   }
 
   void _goHome() {
     _feedback?.cancel();
-    setState(() => _page = _Page.home);
+    _motionController.stop();
+    setState(() {
+      _motion = null;
+      _page = _Page.home;
+    });
+  }
+
+  Future<void> _chooseMotion() async {
+    final choice = await showModalBottomSheet<MotionChoice>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => MotionPicker(initialChoice: _motionChoice),
+    );
+    if (!mounted || choice == null) return;
+    _motionChoice = choice;
+    final save = widget.saveMotion;
+    if (save == null) return;
+    _pendingMotionSave = _pendingMotionSave.then((_) async {
+      try {
+        await save(choice);
+      } catch (error) {
+        debugPrint('Enregistrement des animations impossible : $error');
+      }
+    });
+  }
+
+  void _animateBoard(BoardMotionDirection direction) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      if (direction == BoardMotionDirection.exit) _finishRound();
+      return;
+    }
+
+    final choice = direction == BoardMotionDirection.entrance
+        ? _motionChoice.entrance
+        : _motionChoice.exit;
+    final pattern =
+        choice ??
+        BoardPattern.values[_motionRandom.nextInt(BoardPattern.values.length)];
+    setState(() {
+      _motion = (
+        direction: direction,
+        offsets: pattern.offsets(_game!.board.size),
+      );
+    });
+    _motionController.duration = direction.duration;
+    _motionController.forward(from: 0);
+  }
+
+  void _onMotionStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    if (_motion?.direction == BoardMotionDirection.exit) {
+      _finishRound();
+    } else {
+      setState(() => _motion = null);
+    }
+  }
+
+  void _finishRound() {
+    final game = _game!;
+    final correct = game.answer == Answer.correct;
+    setState(() {
+      _motion = null;
+      if (correct) {
+        game.nextRound();
+      } else {
+        _page = _Page.result;
+      }
+    });
+    if (correct) _animateBoard(BoardMotionDirection.entrance);
   }
 
   void _select(int index) {
+    if (_motion != null) return;
     final game = _game!;
     final answer = game.select(index);
     if (answer == null) return;
@@ -136,26 +244,18 @@ class _GameScreenState extends State<_GameScreen> {
       }
     }
     setState(() {});
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
     _feedback = Timer(
       answer == Answer.correct
-          ? Duration(milliseconds: reducedMotion ? 230 : 340)
-          : const Duration(milliseconds: 950),
-      () {
-        setState(() {
-          if (answer == Answer.correct) {
-            game.nextRound();
-          } else {
-            _page = _Page.result;
-          }
-        });
-      },
+          ? const Duration(milliseconds: 190)
+          : const Duration(milliseconds: 700),
+      () => _animateBoard(BoardMotionDirection.exit),
     );
   }
 
   @override
   void dispose() {
     _feedback?.cancel();
+    _motionController.dispose();
     super.dispose();
   }
 
@@ -192,8 +292,13 @@ class _GameScreenState extends State<_GameScreen> {
         body: SafeArea(
           top: false,
           child: switch (_page) {
-            _Page.home => _Welcome(onPlay: _start),
-            _Page.playing => _Play(game: _game!, onSelect: _select),
+            _Page.home => _Welcome(onPlay: _start, onAnimations: _chooseMotion),
+            _Page.playing => _Play(
+              game: _game!,
+              onSelect: _select,
+              motion: _motion,
+              progress: _motionController,
+            ),
             _Page.result => _Result(
               score: _game!.score,
               newRecord: _newRecord,
@@ -228,9 +333,10 @@ class _Record extends StatelessWidget {
 }
 
 class _Welcome extends StatelessWidget {
-  const _Welcome({required this.onPlay});
+  const _Welcome({required this.onPlay, required this.onAnimations});
 
   final VoidCallback onPlay;
+  final VoidCallback onAnimations;
 
   @override
   Widget build(BuildContext context) => _CenteredPage(
@@ -246,6 +352,12 @@ class _Welcome extends StatelessWidget {
       ),
       const SizedBox(height: 36),
       FilledButton(onPressed: onPlay, child: const Text('Jouer')),
+      const SizedBox(height: 8),
+      TextButton.icon(
+        onPressed: onAnimations,
+        icon: const Icon(Icons.motion_photos_on_outlined),
+        label: const Text('Animations'),
+      ),
     ],
   );
 }
@@ -277,15 +389,22 @@ class _CoverGrid extends StatelessWidget {
 }
 
 class _Play extends StatelessWidget {
-  const _Play({required this.game, required this.onSelect});
+  const _Play({
+    required this.game,
+    required this.onSelect,
+    required this.motion,
+    required this.progress,
+  });
 
   final ClassicGame game;
   final ValueChanged<int> onSelect;
+  final ({BoardMotionDirection direction, List<double> offsets})? motion;
+  final Animation<double> progress;
 
   @override
   Widget build(BuildContext context) {
     final board = game.board;
-    final reducedMotion = MediaQuery.disableAnimationsOf(context);
+    final activeMotion = motion;
     final gap = board.size <= 5 ? 5.0 : 3.0;
     final playable = board.playableCells.toSet();
 
@@ -326,40 +445,40 @@ class _Play extends StatelessWidget {
                 return Center(
                   child: SizedBox.square(
                     dimension: side,
-                    child: TweenAnimationBuilder<double>(
+                    child: GridView.builder(
                       key: ValueKey(board),
-                      tween: Tween(begin: reducedMotion ? 1 : 0.76, end: 1),
-                      duration: const Duration(milliseconds: 150),
-                      builder: (context, opacity, child) =>
-                          Opacity(opacity: opacity, child: child),
-                      child: GridView.builder(
-                        padding: EdgeInsets.zero,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: board.size,
-                          mainAxisSpacing: gap,
-                          crossAxisSpacing: gap,
-                        ),
-                        itemCount: board.size * board.size,
-                        itemBuilder: (context, index) {
-                          if (!playable.contains(index)) {
-                            return const SizedBox.shrink();
-                          }
-                          return _Tile(
-                            key: ValueKey('tile-$index'),
-                            label:
-                                'Ligne ${index ~/ board.size + 1}, colonne ${index % board.size + 1}',
-                            color: Color(board.colorAt(index)),
-                            radius: board.size <= 5 ? 8 : 4,
-                            selected: game.selection == index,
-                            reveal:
-                                game.answer != null && board.target == index,
-                            onTap: game.answer == null
-                                ? () => onSelect(index)
-                                : null,
-                          );
-                        },
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: board.size,
+                        mainAxisSpacing: gap,
+                        crossAxisSpacing: gap,
                       ),
+                      itemCount: board.size * board.size,
+                      itemBuilder: (context, index) {
+                        if (!playable.contains(index)) {
+                          return const SizedBox.shrink();
+                        }
+                        final tile = _Tile(
+                          key: ValueKey('tile-$index'),
+                          label:
+                              'Ligne ${index ~/ board.size + 1}, colonne ${index % board.size + 1}',
+                          color: Color(board.colorAt(index)),
+                          radius: board.size <= 5 ? 8 : 4,
+                          selected: game.selection == index,
+                          reveal: game.answer != null && board.target == index,
+                          onTap: game.answer == null && activeMotion == null
+                              ? () => onSelect(index)
+                              : null,
+                        );
+                        if (activeMotion == null) return tile;
+                        return BoardMotionTile(
+                          progress: progress,
+                          offset: activeMotion.offsets[index],
+                          direction: activeMotion.direction,
+                          child: tile,
+                        );
+                      },
                     ),
                   ),
                 );

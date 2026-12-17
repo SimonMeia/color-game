@@ -1,8 +1,10 @@
-import 'package:flutter/widgets.dart';
 import 'dart:math';
 
+import 'package:color_game/board_motion.dart';
 import 'package:color_game/game.dart';
 import 'package:color_game/main.dart';
+import 'package:color_game/motion_picker.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -45,6 +47,7 @@ void main() {
       await tester.pump();
       expect(find.text('La case différente est entourée.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
       expect(find.text('Nouveau record !'), findsOneWidget);
 
       await tester.tap(find.text('Rejouer'));
@@ -102,4 +105,70 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'picker applies separate entrance and exit ordering to the game',
+    (tester) async {
+      final choices = <MotionChoice>[];
+      final expected = ClassicGame(Random(19));
+      await tester.pumpWidget(
+        ColorGameApp(
+          initialRecord: 0,
+          saveRecord: (_) async {},
+          saveMotion: (choice) async => choices.add(choice),
+          random: Random(19),
+        ),
+      );
+
+      await tester.tap(find.text('Animations'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Vague diagonale'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Spirale').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rejouer l’aperçu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Appliquer'));
+      await tester.pumpAndSettle();
+      expect(choices, [
+        (entrance: BoardPattern.spiral, exit: BoardPattern.corners),
+      ]);
+
+      await tester.tap(find.text('Jouer'));
+      await tester.pump();
+      final tiles = find.byType(BoardMotionTile);
+      final entrance = tester.widgetList<BoardMotionTile>(tiles).toList();
+      expect(entrance, hasLength(9));
+      expect(entrance[2].offset, 0);
+      expect(entrance[4].offset, 1);
+      final target = find.byKey(ValueKey('tile-${expected.board.target}'));
+      await tester.tapAt(tester.getCenter(target));
+      await tester.pump();
+      expect(find.text('Score 0'), findsOneWidget);
+
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 195));
+      final exit = tester.widgetList<BoardMotionTile>(tiles).toList();
+      expect(exit.first.direction, BoardMotionDirection.exit);
+      expect(exit[2].offset, 0);
+      expect(exit[6].offset, 0);
+      await tester.pumpAndSettle();
+      expect(find.text('Manche 2'), findsOneWidget);
+    },
+  );
+
+  testWidgets('reduced motion skips board transitions', (tester) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      ColorGameApp(initialRecord: 0, saveRecord: (_) async {}),
+    );
+    await tester.tap(find.text('Jouer'));
+    await tester.pump();
+    expect(find.byType(BoardMotionTile), findsNothing);
+    expect(find.text('Manche 1'), findsOneWidget);
+  });
 }
