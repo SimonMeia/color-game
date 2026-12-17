@@ -6,6 +6,7 @@ import 'package:color_game/game.dart';
 import 'package:color_game/main.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -176,6 +177,21 @@ void main() {
     (tester) async {
       var now = Duration.zero;
       final saves = <int>[];
+      const channel = MethodChannel('dev.meia.color_game/haptics');
+      final haptics = <bool>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        expect(call.method, 'answer');
+        haptics.add(call.arguments as bool);
+        return null;
+      });
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          null,
+        ),
+      );
       final expected = GameSession(Random(4), mode: GameMode.sprint);
       await tester.pumpWidget(
         ColorGameApp(
@@ -210,6 +226,27 @@ void main() {
           find.text('+1 s'),
           answer == Answer.correct ? findsOneWidget : findsNothing,
         );
+        final selected = find.byKey(ValueKey('tile-$index'));
+        expect(
+          find.descendant(
+            of: selected,
+            matching: find.byIcon(
+              answer == Answer.correct
+                  ? Icons.check_rounded
+                  : Icons.close_rounded,
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.check_rounded), findsOneWidget);
+        expect(
+          find.byIcon(Icons.close_rounded),
+          answer == Answer.wrong ? findsOneWidget : findsNothing,
+        );
+        expect(haptics, [
+          for (final outcome in answers.take(round + 1))
+            outcome == Answer.correct,
+        ]);
         expect(saves, isEmpty);
         expect(find.text(displayedTimes[round]), findsOneWidget);
         expected.select(index);

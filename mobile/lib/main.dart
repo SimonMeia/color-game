@@ -19,6 +19,7 @@ const _lime = Color(0xffe4eeac);
 // Keep the key used by the original timed mode so existing records carry over.
 const _recordKey = 'sprint_record';
 const _motionKey = 'board_motion';
+const _answerHaptics = MethodChannel('dev.meia.color_game/haptics');
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -327,13 +328,11 @@ class _GameScreenState extends State<_GameScreen>
     final game = _game!;
     final answer = game.select(index);
     if (answer == null) return;
+    unawaited(_playAnswerHaptic(answer));
     if (answer == Answer.correct) {
-      unawaited(HapticFeedback.mediumImpact());
       final clock = _sprintClock!;
       clock.reward();
       _sprintTime.value = clock.remaining;
-    } else {
-      unawaited(HapticFeedback.selectionClick());
     }
     setState(() {});
     _feedback = Timer(
@@ -345,6 +344,19 @@ class _GameScreenState extends State<_GameScreen>
         if (_page == _Page.playing) _animateBoard(BoardMotionDirection.exit);
       },
     );
+  }
+
+  Future<void> _playAnswerHaptic(Answer answer) async {
+    final correct = answer == Answer.correct;
+    try {
+      await _answerHaptics.invokeMethod<void>('answer', correct);
+    } on MissingPluginException {
+      await (correct
+          ? HapticFeedback.mediumImpact()
+          : HapticFeedback.heavyImpact());
+    } on PlatformException catch (error) {
+      debugPrint('Retour tactile indisponible : ${error.message}');
+    }
   }
 
   void _saveRecord(Future<void> Function(int) save, int score) {
@@ -656,39 +668,30 @@ class _Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final foreground = color.computeLuminance() > 0.25 ? _ink : Colors.white;
+    final icon = reveal
+        ? Icons.check_rounded
+        : (selected ? Icons.close_rounded : null);
 
     return Semantics(
-      label: label,
+      label: switch (icon) {
+        Icons.check_rounded => '$label, bonne case',
+        Icons.close_rounded => '$label, réponse incorrecte',
+        _ => label,
+      },
       button: true,
       enabled: onTap != null,
-      child: AnimatedScale(
-        scale: selected && !MediaQuery.disableAnimationsOf(context) ? 0.91 : 1,
-        duration: const Duration(milliseconds: 110),
-        child: Material(
-          color: color,
-          borderRadius: BorderRadius.circular(radius),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            splashFactory: NoSplash.splashFactory,
-            highlightColor: Colors.transparent,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(radius),
-                border: reveal
-                    ? Border.all(color: foreground, width: 2.5)
-                    : null,
-              ),
-              child: Center(
-                child: selected
-                    ? Icon(
-                        reveal ? Icons.check_rounded : Icons.close_rounded,
-                        size: 19,
-                        color: foreground,
-                      )
-                    : null,
-              ),
-            ),
+      child: Material(
+        color: color,
+        borderRadius: BorderRadius.circular(radius),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
+          child: Center(
+            child: icon == null
+                ? null
+                : Icon(icon, size: 22, color: foreground),
           ),
         ),
       ),
