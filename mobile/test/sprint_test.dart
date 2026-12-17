@@ -5,66 +5,43 @@ import 'package:color_game/sprint.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('reserve is capped and bonuses never extend the global clock', () {
+  test('Sprint starts at ten seconds and a hit adds exactly one second', () {
     final clock = SprintClock();
-    clock.elapse(const Duration(milliseconds: 250), playable: true);
-    clock.reward();
-    expect(clock.time.reserve, const Duration(seconds: 5));
-    expect(clock.time.remaining, const Duration(milliseconds: 29750));
+    expect(clock.remaining, const Duration(seconds: 10));
 
-    clock.elapse(const Duration(seconds: 2), playable: true);
+    clock.elapse(const Duration(milliseconds: 250));
     clock.reward();
-    expect(clock.time.reserve, const Duration(seconds: 4));
-    expect(clock.time.remaining, const Duration(milliseconds: 27750));
-    clock.elapse(const Duration(milliseconds: 750), playable: false);
-    expect(clock.time.reserve, const Duration(seconds: 4));
-    expect(clock.time.remaining, const Duration(seconds: 27));
+    expect(clock.remaining, const Duration(milliseconds: 10750));
+
+    clock.elapse(const Duration(seconds: 2));
+    clock.reward();
+    expect(clock.remaining, const Duration(milliseconds: 9750));
+    expect(clock.expired, isFalse);
   });
 
-  test(
-    'an unanswered board expires the reserve before the global deadline',
-    () {
-      final clock = SprintClock();
-      expect(
-        clock.elapse(const Duration(seconds: 9), playable: true),
-        SprintEnd.reserve,
-      );
-      expect(clock.time.reserve, Duration.zero);
-      expect(clock.time.remaining, const Duration(seconds: 25));
-    },
-  );
-
-  test('perfect fast answers still end at exactly 30 seconds', () {
+  test('the countdown stops at zero and a late reward cannot revive it', () {
     final clock = SprintClock();
-    for (var second = 1; second < 30; second++) {
-      expect(clock.elapse(const Duration(seconds: 1), playable: true), isNull);
-      clock.reward();
-    }
-    expect(
-      clock.elapse(const Duration(seconds: 2), playable: true),
-      SprintEnd.time,
-    );
-    expect(clock.time.remaining, Duration.zero);
-    expect(clock.time.reserve, const Duration(seconds: 4));
+    clock.elapse(const Duration(seconds: 12));
+    expect(clock.remaining, Duration.zero);
+    expect(clock.expired, isTrue);
+    clock.reward();
+    expect(clock.remaining, Duration.zero);
   });
 
-  test(
-    'a miss costs one point, advances the board and leaves difficulty intact',
-    () {
-      final game = GameSession(Random(42), mode: GameMode.sprint);
-      for (var index = 0; index < 3; index++) {
-        expect(game.select(game.board.target), Answer.correct);
-        game.nextRound();
-      }
-      expect(game.board.size, 4);
-      final miss = (game.board.target + 1) % game.board.playableCells.length;
-      expect(game.select(miss), Answer.wrong);
-      expect(game.select(game.board.target), isNull);
-      expect(game.score, 2);
-      expect(game.round, 4);
+  test('a miss advances the board with the same score and difficulty', () {
+    final game = GameSession(Random(42), mode: GameMode.sprint);
+    for (var index = 0; index < 3; index++) {
+      expect(game.select(game.board.target), Answer.correct);
       game.nextRound();
-      expect(game.round, 5);
-      expect(game.board.size, 4);
-    },
-  );
+    }
+    expect(game.board.size, 4);
+    final miss = (game.board.target + 1) % game.board.playableCells.length;
+    expect(game.select(miss), Answer.wrong);
+    expect(game.select(game.board.target), isNull);
+    expect(game.score, 3);
+    expect(game.round, 4);
+    game.nextRound();
+    expect(game.round, 5);
+    expect(game.board.size, 4);
+  });
 }

@@ -156,9 +156,8 @@ class _GameScreenState extends State<_GameScreen>
   GameSession? _game;
   late int _sprintRecord = widget.initialSprintRecord;
   final _stopwatch = Stopwatch()..start();
-  final _sprintTime = ValueNotifier<SprintTime>(SprintClock().time);
+  final _sprintTime = ValueNotifier(SprintClock.startingTime);
   SprintClock? _sprintClock;
-  SprintEnd? _sprintEnd;
   Timer? _sprintTick;
   Duration? _lastSprintTick;
   bool _sprintStarted = false;
@@ -215,12 +214,9 @@ class _GameScreenState extends State<_GameScreen>
     final now = _now;
     _lastSprintTick = now;
     final clock = _sprintClock!;
-    final end = clock.elapse(
-      now - lastTick,
-      playable: _motion == null && _game!.answer == null,
-    );
-    _sprintTime.value = clock.time;
-    if (end == null) return;
+    clock.elapse(now - lastTick);
+    _sprintTime.value = clock.remaining;
+    if (!clock.expired) return;
     _stopSprint();
     _feedback?.cancel();
     _motionController.stop();
@@ -233,7 +229,6 @@ class _GameScreenState extends State<_GameScreen>
     }
     setState(() {
       _motion = null;
-      _sprintEnd = end;
       _page = _Page.result;
     });
   }
@@ -256,9 +251,8 @@ class _GameScreenState extends State<_GameScreen>
     _feedback?.cancel();
     _stopSprint();
     _sprintStarted = false;
-    _sprintEnd = null;
     _sprintClock = mode == GameMode.sprint ? SprintClock() : null;
-    if (_sprintClock case final clock?) _sprintTime.value = clock.time;
+    if (_sprintClock case final clock?) _sprintTime.value = clock.remaining;
     setState(() {
       _game = GameSession(_random, mode: mode);
       _newRecord = false;
@@ -367,7 +361,7 @@ class _GameScreenState extends State<_GameScreen>
       if (_isSprint) {
         final clock = _sprintClock!;
         clock.reward();
-        _sprintTime.value = clock.time;
+        _sprintTime.value = clock.remaining;
       } else if (game.score > _record) {
         _record = game.score;
         _newRecord = true;
@@ -458,7 +452,7 @@ class _GameScreenState extends State<_GameScreen>
             _Page.result => _Result(
               score: _game!.score,
               newRecord: _newRecord,
-              sprintEnd: _sprintEnd,
+              isSprint: _isSprint,
               onReplay: () => _start(_game!.mode),
             ),
           },
@@ -519,7 +513,7 @@ class _Welcome extends StatelessWidget {
         onPressed: onSprint,
         style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(52)),
         icon: const Icon(Icons.timer_outlined),
-        label: const Text('Sprint · 30 s'),
+        label: const Text('Sprint · 10 s'),
       ),
       const SizedBox(height: 8),
       TextButton.icon(
@@ -567,7 +561,7 @@ class _Play extends StatelessWidget {
   });
 
   final GameSession game;
-  final ValueNotifier<SprintTime>? sprintTime;
+  final ValueNotifier<Duration>? sprintTime;
   final ValueChanged<int> onSelect;
   final ({
     BoardMotionDirection direction,
@@ -673,15 +667,15 @@ class _Play extends StatelessWidget {
             child: Text(
               switch (game.answer) {
                 Answer.correct =>
-                  sprintTime == null ? 'Bien vu !' : '+1 point · jusqu’à +1 s',
+                  sprintTime == null ? 'Bien vu !' : '+1 point · +1 s',
                 Answer.wrong =>
                   sprintTime == null
                       ? 'La case différente est entourée.'
-                      : '−1 point',
+                      : 'Raté, manche suivante !',
                 null =>
                   sprintTime == null
                       ? 'Touche la case qui change de nuance.'
-                      : 'Bonne réponse : +1 s de réserve',
+                      : 'Bonne réponse, +1 point et +1 s',
               },
               textAlign: TextAlign.center,
               style: const TextStyle(
@@ -763,11 +757,11 @@ class _Result extends StatelessWidget {
     required this.score,
     required this.newRecord,
     required this.onReplay,
-    required this.sprintEnd,
+    required this.isSprint,
   });
 
   final int score;
-  final SprintEnd? sprintEnd;
+  final bool isSprint;
   final bool newRecord;
   final VoidCallback onReplay;
 
@@ -788,11 +782,12 @@ class _Result extends StatelessWidget {
         ),
       ),
       const SizedBox(height: 12),
-      Text(switch (sprintEnd) {
-        SprintEnd.time => 'Points · Temps écoulé',
-        SprintEnd.reserve => 'Points · Réserve épuisée',
-        null => score == 1 ? 'case trouvée' : 'cases trouvées',
-      }, style: const TextStyle(fontSize: 17, color: _muted)),
+      Text(
+        isSprint
+            ? 'Points · Temps écoulé'
+            : (score == 1 ? 'case trouvée' : 'cases trouvées'),
+        style: const TextStyle(fontSize: 17, color: _muted),
+      ),
       const SizedBox(height: 36),
       FilledButton(onPressed: onReplay, child: const Text('Rejouer')),
     ],

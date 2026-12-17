@@ -78,7 +78,6 @@ final class GameSession {
       _correctAnswers++;
       return _answer = Answer.correct;
     }
-    if (mode == GameMode.sprint) _score--;
     return _answer = Answer.wrong;
   }
 

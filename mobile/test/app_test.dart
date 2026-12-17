@@ -212,7 +212,7 @@ void main() {
   });
 
   testWidgets(
-    'Sprint continues after mistakes and saves only the final net score',
+    'Sprint continues after mistakes and saves only the final score',
     (tester) async {
       var now = Duration.zero;
       final classicSaves = <int>[];
@@ -227,13 +227,15 @@ void main() {
           random: Random(4),
         ),
       );
-      await tester.tap(find.text('Sprint · 30 s'));
+      await tester.tap(find.text('Sprint · 10 s'));
       await tester.pumpAndSettle();
-      expect(find.text('30 s'), findsOneWidget);
-      expect(find.text('5,0 s'), findsOneWidget);
+      expect(find.text('10,0 s'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
       expect(find.text('Record 0'), findsOneWidget);
 
-      for (final answer in [Answer.correct, Answer.correct, Answer.wrong]) {
+      final answers = [Answer.correct, Answer.correct, Answer.wrong];
+      final displayedTimes = ['10,3 s', '10,5 s', '9,8 s'];
+      for (final (round, answer) in answers.indexed) {
         now += const Duration(milliseconds: 750);
         final board = expected.board;
         final index = answer == Answer.correct
@@ -243,63 +245,64 @@ void main() {
         await tester.pump();
         expect(
           find.text(
-            answer == Answer.correct ? '+1 point · jusqu’à +1 s' : '−1 point',
+            answer == Answer.correct
+                ? '+1 point · +1 s'
+                : 'Raté, manche suivante !',
           ),
           findsOneWidget,
         );
         expect(sprintSaves, isEmpty);
-        if (answer == Answer.wrong) {
-          expect(find.text('4,3 s'), findsOneWidget);
-        }
+        expect(find.text(displayedTimes[round]), findsOneWidget);
         expected.select(index);
         expected.nextRound();
         await tester.pump(const Duration(milliseconds: 250));
         await tester.pumpAndSettle();
       }
       expect(find.text('Manche 4'), findsOneWidget);
-      expect(find.text('Score 1'), findsOneWidget);
-      now += const Duration(seconds: 5);
+      expect(find.text('Score 2'), findsOneWidget);
+      now += const Duration(seconds: 10);
       await tester.pump(const Duration(milliseconds: 60));
-      expect(find.text('Points · Réserve épuisée'), findsOneWidget);
-      expect(sprintSaves, [1]);
+      expect(find.text('Points · Temps écoulé'), findsOneWidget);
+      expect(sprintSaves, [2]);
       expect(classicSaves, isEmpty);
 
       await tester.tap(find.text('Rejouer'));
       await tester.pumpAndSettle();
       expect(find.text('Score 0'), findsOneWidget);
-      expect(find.text('Record 1'), findsOneWidget);
-      expect(find.text('30 s'), findsOneWidget);
+      expect(find.text('Record 2'), findsOneWidget);
+      expect(find.text('10,0 s'), findsOneWidget);
       await tester.tap(find.byTooltip('Accueil'));
       await tester.pumpAndSettle();
       expect(find.text('Record 17'), findsOneWidget);
     },
   );
 
-  testWidgets('Sprint pauses clocks in the background and rejects late taps', (
-    tester,
-  ) async {
-    var now = Duration.zero;
-    final expected = GameSession(Random(4), mode: GameMode.sprint);
-    await tester.pumpWidget(
-      ColorGameApp(
-        initialRecord: 0,
-        saveRecord: (_) async {},
-        now: () => now,
-        random: Random(4),
-      ),
-    );
-    await tester.tap(find.text('Sprint · 30 s'));
-    await tester.pumpAndSettle();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
-    now += const Duration(seconds: 40);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
-    expect(find.text('30 s'), findsOneWidget);
+  testWidgets(
+    'Sprint pauses the clock in the background and rejects late taps',
+    (tester) async {
+      var now = Duration.zero;
+      final expected = GameSession(Random(4), mode: GameMode.sprint);
+      await tester.pumpWidget(
+        ColorGameApp(
+          initialRecord: 0,
+          saveRecord: (_) async {},
+          now: () => now,
+          random: Random(4),
+        ),
+      );
+      await tester.tap(find.text('Sprint · 10 s'));
+      await tester.pumpAndSettle();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      now += const Duration(seconds: 40);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      expect(find.text('10,0 s'), findsOneWidget);
 
-    now += const Duration(seconds: 5);
-    await tester.tap(find.byKey(ValueKey('tile-${expected.board.target}')));
-    await tester.pump();
-    expect(find.text('Points · Réserve épuisée'), findsOneWidget);
-    expect(find.text('0'), findsOneWidget);
-  });
+      now += const Duration(seconds: 10);
+      await tester.tap(find.byKey(ValueKey('tile-${expected.board.target}')));
+      await tester.pump();
+      expect(find.text('Points · Temps écoulé'), findsOneWidget);
+      expect(find.text('0'), findsOneWidget);
+    },
+  );
 }
