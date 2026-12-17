@@ -16,10 +16,15 @@ class MotionPicker extends StatefulWidget {
 class _MotionPickerState extends State<MotionPicker>
     with SingleTickerProviderStateMixin {
   late BoardPattern? _choice = widget.initialChoice;
-  late final _controller = AnimationController(vsync: this)
-    ..addStatusListener(_advance);
+  late final AnimationController _controller;
   var _direction = BoardMotionDirection.entrance;
   BoardPattern? _previewPattern;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(vsync: this)..addStatusListener(_advance);
+  }
 
   void _advance(AnimationStatus status) {
     if (status == AnimationStatus.completed &&

@@ -2,6 +2,8 @@ import 'dart:math';
 
 enum Answer { correct, wrong }
 
+enum GameMode { classic, sprint }
+
 final class Level {
   const Level(this.size, this.lightnessDifference);
 
@@ -45,20 +47,26 @@ final class Board {
   int colorAt(int index) => index == target ? targetColor : baseColor;
 }
 
-final class ClassicGame {
-  ClassicGame(this._random) {
+final class GameSession {
+  GameSession(this._random, {this.mode = GameMode.classic}) {
     _board = generateBoard(levelForScore(0), _random);
   }
 
   final Random _random;
+  final GameMode mode;
   late Board _board;
   int _score = 0;
+  int _round = 1;
+  int _correctAnswers = 0;
   Answer? _answer;
   int? _selection;
 
   Board get board => _board;
   int get score => _score;
-  int get round => _score + (_answer == Answer.correct ? 0 : 1);
+  int get round => _round;
+  bool get hasNextRound =>
+      _answer == Answer.correct ||
+      (_answer == Answer.wrong && mode == GameMode.sprint);
   Answer? get answer => _answer;
   int? get selection => _selection;
 
@@ -67,14 +75,17 @@ final class ClassicGame {
     _selection = index;
     if (index == _board.target) {
       _score++;
+      _correctAnswers++;
       return _answer = Answer.correct;
     }
+    if (mode == GameMode.sprint) _score--;
     return _answer = Answer.wrong;
   }
 
   void nextRound() {
-    if (_answer != Answer.correct) return;
-    _board = generateBoard(levelForScore(_score), _random);
+    if (!hasNextRound) return;
+    _round++;
+    _board = generateBoard(levelForScore(_correctAnswers), _random);
     _answer = null;
     _selection = null;
   }

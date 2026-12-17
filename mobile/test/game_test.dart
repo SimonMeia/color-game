@@ -29,7 +29,7 @@ void main() {
   test(
     'classic progresses, ignores repeat taps and stops at the first miss',
     () {
-      final game = ClassicGame(Random(42));
+      final game = GameSession(Random(42));
       expect(game.select(-1), isNull);
       for (var score = 1; score <= 25; score++) {
         expect(game.select(game.board.target), Answer.correct);
