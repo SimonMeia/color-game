@@ -277,7 +277,7 @@ void main() {
   );
 
   testWidgets(
-    'feedback enters and leaves quickly without an idle instruction',
+    'feedback holds on the playable board and a new answer replaces it',
     (tester) async {
       final expected = GameSession(Random(52), mode: GameMode.sprint);
       await tester.pumpWidget(
@@ -294,34 +294,53 @@ void main() {
       expect(find.text('Manche 1'), findsNothing);
       expect(find.text('3 × 3'), findsNothing);
 
-      for (final answer in [Answer.correct, Answer.wrong]) {
+      Future<void> answer(bool correct) async {
         final board = expected.board;
-        final index = answer == Answer.correct
+        final index = correct
             ? board.target
             : (board.target + 1) % board.playableCells.length;
-        final label = answer == Answer.correct ? 'Bien vu !' : 'Raté !';
         await tester.tap(find.byKey(ValueKey('tile-$index')));
         await tester.pump();
-        expect(find.text(label), findsOneWidget);
-
-        final opacity = find.descendant(
-          of: find.byType(AnswerFeedback),
-          matching: find.byType(Opacity),
-        );
-        await tester.pump(const Duration(milliseconds: 160));
-        expect(tester.widget<Opacity>(opacity).opacity, 1);
-
-        await tester.pump(const Duration(milliseconds: 170));
-        expect(tester.widget<Opacity>(opacity).opacity, inExclusiveRange(0, 1));
-
-        await tester.pump(const Duration(milliseconds: 40));
-        expect(find.text(label), findsNothing);
         expected.select(index);
         expected.nextRound();
-        await tester.pumpAndSettle();
       }
+
+      Future<void> advanceBoard() async {
+        await tester.pump(const Duration(milliseconds: 320));
+        await tester.pumpAndSettle(const Duration(milliseconds: 16));
+        expect(find.byType(BoardMotionTile), findsNothing);
+      }
+
+      final fade = find.descendant(
+        of: find.byType(AnswerFeedback),
+        matching: find.byType(FadeTransition),
+      );
+      await answer(true);
+      await advanceBoard();
+      expect(find.text('Bien vu !'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+      await tester.pump(const Duration(milliseconds: 75));
+      await tester.pump(const Duration(milliseconds: 65));
+      expect(
+        tester.widget<FadeTransition>(fade).opacity.value,
+        inExclusiveRange(0, 1),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Bien vu !'), findsNothing);
+
+      await answer(false);
+      await advanceBoard();
+      expect(find.text('Raté !'), findsOneWidget);
+      await answer(true);
+      expect(find.text('Raté !'), findsNothing);
+      expect(find.text('Bien vu !'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 550));
+      expect(find.text('Bien vu !'), findsOneWidget);
+
       await tester.tap(find.byTooltip('Accueil'));
       await tester.pumpAndSettle();
+      expect(find.byType(AnswerFeedback), findsNothing);
     },
   );
 

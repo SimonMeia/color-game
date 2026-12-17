@@ -201,7 +201,7 @@ class _GameScreenState extends State<_GameScreen>
     _sprintTime.value = clock.remaining;
     if (!clock.expired) return;
     _stopSprint();
-    _feedback?.cancel();
+    _roundTransition?.cancel();
     _motionController.stop();
     final score = _game!.score;
     if (score > _record) {
@@ -210,6 +210,7 @@ class _GameScreenState extends State<_GameScreen>
       _saveRecord(widget.saveRecord, score);
     }
     setState(() {
+      _clearBanner();
       _motion = null;
       _page = _Page.result;
     });
@@ -221,19 +222,54 @@ class _GameScreenState extends State<_GameScreen>
     setState(() => _motion = null);
     _sprintStarted = true;
     _resumeSprint();
+
+    final banner = _banner;
+    if (banner == null) return;
+    _bannerHold = Timer(const Duration(milliseconds: 500), () {
+      if (!identical(_banner?.id, banner.id)) return;
+      setState(() {
+        if (MediaQuery.disableAnimationsOf(context)) {
+          _clearBanner();
+        } else {
+          _banner = (id: banner.id, answer: banner.answer, leaving: true);
+        }
+      });
+    });
   }
 
-  Timer? _feedback;
+  Timer? _roundTransition;
+  Timer? _bannerHold;
+  ({Object id, Answer answer, bool leaving})? _banner;
+
+  void _clearBanner() {
+    _bannerHold?.cancel();
+    _banner = null;
+  }
+
+  Widget _buildFeedback() {
+    final banner = _banner;
+    if (banner == null) return const SizedBox.shrink();
+    return AnswerFeedback(
+      key: ObjectKey(banner.id),
+      answer: banner.answer,
+      leaving: banner.leaving,
+      onDismissed: () {
+        if (identical(_banner?.id, banner.id)) setState(_clearBanner);
+      },
+    );
+  }
+
   bool _newRecord = false;
   Future<void> _pendingSave = Future.value();
 
   void _start() {
-    _feedback?.cancel();
+    _roundTransition?.cancel();
     _stopSprint();
     _sprintStarted = false;
     _sprintClock = SprintClock();
     _sprintTime.value = SprintClock.startingTime;
     setState(() {
+      _clearBanner();
       _game = GameSession(_random, mode: GameMode.sprint);
       _newRecord = false;
       _page = _Page.playing;
@@ -242,10 +278,11 @@ class _GameScreenState extends State<_GameScreen>
   }
 
   void _goHome() {
-    _feedback?.cancel();
+    _roundTransition?.cancel();
     _stopSprint();
     _motionController.stop();
     setState(() {
+      _clearBanner();
       _motion = null;
       _page = _Page.home;
     });
@@ -334,8 +371,11 @@ class _GameScreenState extends State<_GameScreen>
       clock.reward();
       _sprintTime.value = clock.remaining;
     }
-    setState(() {});
-    _feedback = Timer(
+    setState(() {
+      _bannerHold?.cancel();
+      _banner = (id: Object(), answer: answer, leaving: false);
+    });
+    _roundTransition = Timer(
       answer == Answer.correct
           ? const Duration(milliseconds: 230)
           : const Duration(milliseconds: 300),
@@ -374,7 +414,8 @@ class _GameScreenState extends State<_GameScreen>
     WidgetsBinding.instance.removeObserver(this);
     _stopSprint();
     _sprintTime.dispose();
-    _feedback?.cancel();
+    _roundTransition?.cancel();
+    _bannerHold?.cancel();
     _motionController.dispose();
     super.dispose();
   }
@@ -419,6 +460,7 @@ class _GameScreenState extends State<_GameScreen>
               motion: _motion,
               progress: _motionController,
               sprintTime: _sprintTime,
+              feedback: _buildFeedback(),
             ),
             _Page.result => _Result(
               score: _game!.score,
@@ -516,10 +558,12 @@ class _Play extends StatelessWidget {
     required this.motion,
     required this.progress,
     required this.sprintTime,
+    required this.feedback,
   });
 
   final GameSession game;
   final ValueNotifier<Duration> sprintTime;
+  final Widget feedback;
   final ValueChanged<int> onSelect;
   final ({
     BoardMotionDirection direction,
@@ -602,7 +646,7 @@ class _Play extends StatelessWidget {
           ),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 540, minHeight: 50),
-            child: Center(child: AnswerFeedback(answer: game.answer)),
+            child: Center(child: feedback),
           ),
         ],
       ),

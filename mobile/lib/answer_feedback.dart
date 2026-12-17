@@ -5,54 +5,62 @@ import 'package:flutter/material.dart';
 import 'game.dart';
 
 class AnswerFeedback extends StatelessWidget {
-  const AnswerFeedback({super.key, required this.answer});
+  const AnswerFeedback({
+    super.key,
+    required this.answer,
+    required this.leaving,
+    required this.onDismissed,
+  });
 
-  final Answer? answer;
+  static const _exitDuration = Duration(milliseconds: 150);
+
+  final Answer answer;
+  final bool leaving;
+  final VoidCallback onDismissed;
 
   @override
   Widget build(BuildContext context) {
-    final result = answer;
-    if (result == null) return const SizedBox.shrink();
-
-    final correct = result == Answer.correct;
+    final correct = answer == Answer.correct;
     final banner = Semantics(
       liveRegion: true,
       child: _AnswerBanner(correct: correct),
     );
-    if (MediaQuery.disableAnimationsOf(context)) return banner;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return leaving ? const SizedBox.shrink() : banner;
+    }
 
-    return TweenAnimationBuilder<double>(
-      key: ValueKey(result),
-      tween: Tween(begin: 0.0, end: 1.0),
-      duration: const Duration(milliseconds: 360),
-      builder: (context, progress, child) {
-        if (progress == 1) return const SizedBox.shrink();
-
-        final entrance = const Interval(0, 0.42).transform(progress);
-        final exit = const Interval(
-          0.64,
-          1,
-          curve: Curves.easeInCubic,
-        ).transform(progress);
-        final ease = Curves.easeOutCubic.transform(entrance);
-        final shake = correct ? 0.0 : 7 * (1 - ease) * sin(4 * pi * entrance);
-        final lift = correct ? 8 * (1 - ease) : 0.0;
-        final scale = correct
-            ? 0.88 + 0.12 * Curves.easeOutBack.transform(entrance)
-            : 1.0;
-
-        return Opacity(
-          opacity: (0.65 + 0.35 * ease) * (1 - exit),
-          child: Transform.translate(
-            offset: Offset(shake, lift - 10 * exit),
-            child: Transform.scale(
-              scale: scale * (1 - 0.07 * exit),
-              child: child,
-            ),
-          ),
-        );
-      },
-      child: banner,
+    return AnimatedOpacity(
+      opacity: leaving ? 0 : 1,
+      duration: _exitDuration,
+      curve: Curves.easeIn,
+      onEnd: leaving ? onDismissed : null,
+      child: AnimatedSlide(
+        offset: leaving ? const Offset(0, -0.22) : Offset.zero,
+        duration: _exitDuration,
+        curve: Curves.easeIn,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 150),
+          builder: (context, progress, child) {
+            final ease = Curves.easeOutCubic.transform(progress);
+            final shake = correct
+                ? 0.0
+                : 7 * (1 - ease) * sin(4 * pi * progress);
+            final lift = correct ? 8 * (1 - ease) : 0.0;
+            final scale = correct
+                ? 0.88 + 0.12 * Curves.easeOutBack.transform(progress)
+                : 1.0;
+            return Opacity(
+              opacity: 0.65 + 0.35 * ease,
+              child: Transform.translate(
+                offset: Offset(shake, lift),
+                child: Transform.scale(scale: scale, child: child),
+              ),
+            );
+          },
+          child: banner,
+        ),
+      ),
     );
   }
 }
