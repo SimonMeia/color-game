@@ -14,7 +14,6 @@ import 'game.dart';
 import 'game_dialog.dart';
 import 'game_preferences.dart';
 import 'game_record.dart';
-import 'high_scores.dart';
 import 'home_page.dart';
 import 'mirror_touch.dart';
 import 'personalization_page.dart';
@@ -35,13 +34,11 @@ Future<void> _launch() async {
   final preferences = SharedPreferencesAsync();
   final gamePreferences = GamePreferences(preferences);
   var records = <GameConfig, int>{};
-  var scores = <GameScore>[];
   var choice = defaultGameConfig;
   var colorPack = ColorPack.classic;
   BoardPattern? motion = defaultBoardPattern;
   try {
     records = await gamePreferences.readRecords();
-    scores = await gamePreferences.readScores();
     choice = await gamePreferences.readLastGame();
     colorPack = await gamePreferences.readColorPack();
     final stored = await preferences.getStringList(_motionKey);
@@ -54,8 +51,6 @@ Future<void> _launch() async {
   }
   runApp(
     ColorGameApp(
-      initialScores: scores,
-      saveScores: gamePreferences.saveScores,
       initialRecords: records,
       initialChoice: choice,
       saveRecord: gamePreferences.saveRecord,
@@ -73,8 +68,6 @@ Future<void> _launch() async {
 class ColorGameApp extends StatelessWidget {
   const ColorGameApp({
     super.key,
-    this.initialScores = const [],
-    this.saveScores,
     this.initialRecords = const {},
     this.initialChoice = defaultGameConfig,
     required this.saveRecord,
@@ -87,8 +80,6 @@ class ColorGameApp extends StatelessWidget {
     this.random,
   });
 
-  final List<GameScore> initialScores;
-  final Future<void> Function(List<GameScore>)? saveScores;
   final Map<GameConfig, int> initialRecords;
   final GameConfig initialChoice;
   final Duration Function()? now;
@@ -124,8 +115,6 @@ class ColorGameApp extends StatelessWidget {
         ),
       ),
       home: _GameScreen(
-        initialScores: initialScores,
-        saveScores: saveScores,
         initialRecords: initialRecords,
         initialChoice: initialChoice,
         now: now,
@@ -145,8 +134,6 @@ enum _Page { home, playing, result }
 
 class _GameScreen extends StatefulWidget {
   const _GameScreen({
-    required this.initialScores,
-    required this.saveScores,
     required this.initialRecords,
     required this.initialChoice,
     required this.saveRecord,
@@ -159,8 +146,6 @@ class _GameScreen extends StatefulWidget {
     this.random,
   });
 
-  final List<GameScore> initialScores;
-  final Future<void> Function(List<GameScore>)? saveScores;
   final Map<GameConfig, int> initialRecords;
   final GameConfig initialChoice;
   final Duration Function()? now;
@@ -189,10 +174,6 @@ class _GameScreenState extends State<_GameScreen>
     List<double> offsets,
   })?
   _motion;
-  late final _scores = HighScores(
-    records: widget.initialRecords,
-    saved: widget.initialScores,
-  );
   late final _records = Map<GameConfig, int>.of(widget.initialRecords);
   late GameConfig _choice = widget.initialChoice;
   late ColorPack _colorPack = widget.initialColorPack;
@@ -274,12 +255,6 @@ class _GameScreenState extends State<_GameScreen>
     _motionController.stop();
     final game = _game!;
     recordGameCompleted(game.score);
-    final saveScores = widget.saveScores;
-    if (_scores.add((config: game.config, points: game.score)) &&
-        saveScores != null) {
-      final snapshot = _scores.snapshot;
-      _savePreference(() => saveScores(snapshot), 'des meilleurs scores');
-    }
     if (game.score > (_records[game.config] ?? 0)) {
       _records[game.config] = game.score;
       _newRecord = true;
@@ -352,7 +327,7 @@ class _GameScreenState extends State<_GameScreen>
 
   Future<void> _showScores() async {
     final mode = await Navigator.of(context).push<GameMode>(
-      MaterialPageRoute(builder: (_) => ScoresPage(scores: _scores)),
+      MaterialPageRoute(builder: (_) => ScoresPage(records: _records)),
     );
     if (mounted && mode != null) await _chooseGame(mode);
   }

@@ -2,12 +2,11 @@ import 'package:flutter/material.dart';
 
 import 'game.dart';
 import 'game_preview.dart';
-import 'high_scores.dart';
 
 class ScoresPage extends StatelessWidget {
-  const ScoresPage({super.key, required this.scores});
+  const ScoresPage({super.key, required this.records});
 
-  final HighScores scores;
+  final Map<GameConfig, int> records;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -31,12 +30,12 @@ class ScoresPage extends StatelessWidget {
               spacing: 20,
               children: [
                 const Text(
-                  'Tes trois meilleures parties par mode',
+                  'Ton record sur chaque plateau',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 16, color: Color(0xff565b51)),
                 ),
                 for (final mode in playableModes)
-                  _ModeScores(mode: mode, entries: scores.forMode(mode)),
+                  _ModeScores(mode: mode, records: records),
               ],
             ),
           ),
@@ -47,10 +46,10 @@ class ScoresPage extends StatelessWidget {
 }
 
 class _ModeScores extends StatelessWidget {
-  const _ModeScores({required this.mode, required this.entries});
+  const _ModeScores({required this.mode, required this.records});
 
   final GameMode mode;
-  final List<GameScore> entries;
+  final Map<GameConfig, int> records;
 
   @override
   Widget build(BuildContext context) {
@@ -108,10 +107,13 @@ class _ModeScores extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
             child: Column(
               children: [
-                for (var rank = 0; rank < HighScores.limit; rank++) ...[
-                  if (rank > 0)
+                for (final board in BoardKind.values) ...[
+                  if (board != BoardKind.values.first)
                     const Divider(height: 1, color: Color(0xffeeede6)),
-                  _ScoreRow(rank: rank, entry: entries.elementAtOrNull(rank)),
+                  _ScoreRow(
+                    board: board,
+                    score: records[(mode: mode, board: board)] ?? 0,
+                  ),
                 ],
               ],
             ),
@@ -123,25 +125,19 @@ class _ModeScores extends StatelessWidget {
 }
 
 class _ScoreRow extends StatelessWidget {
-  const _ScoreRow({required this.rank, required this.entry});
+  const _ScoreRow({required this.board, required this.score});
 
-  final int rank;
-  final GameScore? entry;
-  static const _medals = [
-    Color(0xffffd673),
-    Color(0xffd9e1e9),
-    Color(0xffeec29f),
-  ];
+  final BoardKind board;
+  final int score;
 
   @override
   Widget build(BuildContext context) {
-    final score = entry;
-    final muted = score == null;
-    final points = score?.points;
+    final preview = GamePreview.forBoard(board);
+    final hasRecord = score > 0;
     return Semantics(
-      label: score == null
-          ? 'Place ${rank + 1} disponible'
-          : 'Place ${rank + 1}, ${score.config.board.label}, $points ${points == 1 ? "point" : "points"}',
+      label: hasRecord
+          ? '${board.label}, $score ${score == 1 ? "point" : "points"}'
+          : '${board.label}, aucun score',
       excludeSemantics: true,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
@@ -150,44 +146,27 @@ class _ScoreRow extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 17,
-              backgroundColor: muted ? const Color(0xffefeee7) : _medals[rank],
-              foregroundColor: muted
-                  ? const Color(0xff75796d)
-                  : Theme.of(context).colorScheme.onSurface,
-              child: Text(
-                '${rank + 1}',
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              backgroundColor: preview.color.withValues(alpha: .1),
+              child: Icon(preview.icon, color: preview.color, size: 20),
             ),
             Expanded(
-              child: score == null
-                  ? Text(
-                      rank == 0 ? 'Aucun score' : '—',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        color: Color(0xff72766a),
-                      ),
-                    )
-                  : Text(
-                      score.config.board.label,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-            ),
-            if (points != null)
-              Text(
-                '$points ${points == 1 ? "pt" : "pts"}',
+              child: Text(
+                board.label,
                 style: const TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
+            ),
+            Text(
+              hasRecord ? '$score ${score == 1 ? "pt" : "pts"}' : '—',
+              style: TextStyle(
+                color: hasRecord ? null : const Color(0xff72766a),
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           ],
         ),
       ),

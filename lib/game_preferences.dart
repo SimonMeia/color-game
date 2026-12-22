@@ -2,12 +2,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'color_packs.dart';
 import 'game.dart';
-import 'high_scores.dart';
 
 final class GamePreferences {
   const GamePreferences(this._preferences);
 
-  static const _scoresKey = 'top_scores_v1';
+  static const _legacyScoresKey = 'top_scores_v1';
   static const _lastGameKey = 'last_game_config';
   static const _colorPackKey = 'color_pack';
   final SharedPreferencesAsync _preferences;
@@ -34,35 +33,32 @@ final class GamePreferences {
     [config.mode.name, config.board.name],
   );
 
-  Future<List<GameScore>> readScores() async {
-    final stored = await _preferences.getStringList(_scoresKey) ?? const [];
-    final scores = <GameScore>[];
-    for (final value in stored) {
+  Future<Map<GameConfig, int>> readRecords() async {
+    final records = <GameConfig, int>{};
+    for (final mode in playableModes) {
+      for (final board in BoardKind.values) {
+        final config = (mode: mode, board: board);
+        records[config] = await _preferences.getInt(_recordKey(config)) ?? 0;
+      }
+    }
+
+    // The former top three was written before the per-board record.
+    // Keep the better value if the second write never completed.
+    final legacy =
+        await _preferences.getStringList(_legacyScoresKey) ?? const [];
+    for (final value in legacy) {
       final fields = value.split(':');
       if (fields.length != 3) continue;
       final mode = GameMode.values.asNameMap()[fields[0]];
       final board = BoardKind.values.asNameMap()[fields[1]];
-      final points = int.tryParse(fields[2]);
-      if (mode == null || board == null || points == null) continue;
-      scores.add((config: (mode: mode, board: board), points: points));
+      final score = int.tryParse(fields[2]);
+      if (mode == null || board == null || score == null) continue;
+      final config = (mode: mode, board: board);
+      final best = records[config];
+      if (best != null && score > best) records[config] = score;
     }
-    return scores;
+    return records;
   }
-
-  Future<void> saveScores(
-    List<GameScore> entries,
-  ) => _preferences.setStringList(_scoresKey, [
-    for (final entry in entries)
-      '${entry.config.mode.name}:${entry.config.board.name}:${entry.points}',
-  ]);
-
-  Future<Map<GameConfig, int>> readRecords() async => {
-    for (final mode in playableModes)
-      for (final board in BoardKind.values)
-        (mode: mode, board: board):
-            await _preferences.getInt(_recordKey((mode: mode, board: board))) ??
-            0,
-  };
 
   Future<void> saveRecord(GameConfig config, int score) =>
       _preferences.setInt(_recordKey(config), score);

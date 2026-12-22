@@ -392,7 +392,6 @@ void main() {
   ) async {
     var now = Duration.zero;
     final saves = <int>[];
-    final top = <int>[];
     const channel = MethodChannel('dev.meia.color_game/haptics');
     final haptics = <bool>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -412,7 +411,6 @@ void main() {
     await tester.pumpWidget(
       ColorGameApp(
         saveRecord: (_, score) async => saves.add(score),
-        saveScores: (scores) async => top.add(scores.single.points),
         now: () => now,
         random: Random(4),
       ),
@@ -478,7 +476,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.text('Points · Temps écoulé'), findsOneWidget);
     expect(saves, [2]);
-    expect(top, [2]);
 
     await tester.tap(find.text('Rejouer'));
     await tester.pumpAndSettle();
@@ -488,6 +485,10 @@ void main() {
     await tester.tap(find.byTooltip('Accueil'));
     await tester.pumpAndSettle();
     expect(find.text('Jouer'), findsOneWidget);
+    await tester.tap(find.text('Meilleurs scores'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 pts'), findsOneWidget);
+    expect(find.text('—'), findsNWidgets(5));
   });
 
   testWidgets(

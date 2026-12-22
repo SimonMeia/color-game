@@ -9,9 +9,9 @@ Choisis un plateau **Normal**, **2×2** ou **Mirror**. Les aperçus de la fenêt
 « Nouvelle partie » montrent les gestes à réaliser. La page « Personnalisation »
 permet de tester les palettes et les animations ensemble.
 
-Le jeu conserve sur l’appareil les trois meilleures parties de chaque mode,
-tous plateaux confondus, ainsi que le record de chaque combinaison de mode et
-de plateau.
+La page « Meilleurs scores » affiche le record de chaque plateau dans les deux
+modes, soit six records enregistrés sur l’appareil. Un tiret indique qu’aucun
+point n’a encore été marqué pour cette combinaison.
 
 ## Développement
 

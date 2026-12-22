@@ -1,7 +1,6 @@
 import 'package:color_game/game.dart';
 import 'package:color_game/game_dialog.dart';
 import 'package:color_game/game_preferences.dart';
-import 'package:color_game/high_scores.dart';
 import 'package:color_game/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,85 +13,99 @@ class _MemoryPreferences extends Fake implements SharedPreferencesAsync {
   Future<int?> getInt(String key) async => values[key] as int?;
 
   @override
-  Future<List<String>?> getStringList(String key) async =>
-      values[key] as List<String>?;
-
-  @override
-  Future<void> setStringList(String key, List<String> value) async {
+  Future<void> setInt(String key, int value) async {
     values[key] = value;
   }
+
+  @override
+  Future<List<String>?> getStringList(String key) async =>
+      values[key] as List<String>?;
 }
 
 void main() {
-  const survival = (mode: GameMode.survival, board: BoardKind.twoByTwo);
-  const mirror = (mode: GameMode.sprint, board: BoardKind.mirror);
-  test('top three includes repeat games, ties and independent modes', () {
-    final scores = HighScores(
-      records: {survival: 6, defaultGameConfig: 11, mirror: 12},
-    );
-    for (final n in [8, 10, 11, 2]) {
-      scores.add((config: defaultGameConfig, points: n));
+  const records = {
+    (mode: GameMode.survival, board: BoardKind.normal): 4,
+    (mode: GameMode.survival, board: BoardKind.twoByTwo): 12,
+    (mode: GameMode.survival, board: BoardKind.mirror): 1,
+    (mode: GameMode.sprint, board: BoardKind.normal): 10,
+    (mode: GameMode.sprint, board: BoardKind.twoByTwo): 6,
+    (mode: GameMode.sprint, board: BoardKind.mirror): 22,
+  };
+
+  test('six records persist independently and keep the sprint key', () async {
+    final store = _MemoryPreferences();
+    final preferences = GamePreferences(store);
+    for (final entry in records.entries) {
+      if (entry.key != defaultGameConfig) {
+        await preferences.saveRecord(entry.key, entry.value);
+      }
     }
-    expect(scores.forMode(GameMode.sprint).map((e) => e.points), [12, 11, 11]);
-    expect(scores.forMode(GameMode.survival).single.points, 6);
-    expect(scores.add((config: survival, points: 0)), isFalse);
-    expect(scores.add((config: mirror, points: 7)), isFalse);
+    expect(await preferences.readRecords(), records);
+    await preferences.saveRecord(defaultGameConfig, 20);
+    expect(store.values['sprint_record'], 20);
+    expect(await preferences.readRecords(), {
+      ...records,
+      defaultGameConfig: 20,
+    });
   });
 
   test(
-    'legacy records are included once when preferences are reloaded',
+    'legacy top three only restores higher scores for the same board',
     () async {
-      final preferences = GamePreferences(_MemoryPreferences());
-      final records = await preferences.readRecords();
-      final scores = HighScores(
-        records: records,
-        saved: await preferences.readScores(),
-      );
-      expect(scores.snapshot, [(config: defaultGameConfig, points: 10)]);
-      scores.add((config: defaultGameConfig, points: 7));
-      scores.add((config: survival, points: 4));
-      await preferences.saveScores(scores.snapshot);
-      final restored = HighScores(
-        records: records,
-        saved: await preferences.readScores(),
-      );
-      expect(restored.snapshot, scores.snapshot);
+      final store = _MemoryPreferences();
+      store.values['top_scores_v1'] = <String>[
+        'sprint:normal:9',
+        'sprint:normal:7',
+        'survival:mirror:11',
+        'survival:mirror:13',
+        'classic:normal:80',
+        'invalid',
+      ];
+      final saved = await GamePreferences(store).readRecords();
+      expect(saved, hasLength(6));
+      expect(saved[defaultGameConfig], 10);
+      expect(saved[(mode: GameMode.survival, board: BoardKind.mirror)], 13);
+      expect(saved.values.where((score) => score == 0), hasLength(4));
     },
   );
 
-  testWidgets(
-    'home opens both leaderboards and a shortcut preselects its mode',
-    (tester) async {
-      tester.view.physicalSize = const Size(360, 640);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await tester.pumpWidget(
-        ColorGameApp(
-          saveRecord: (_, _) async {},
-          initialRecords: const {defaultGameConfig: 12, mirror: 10},
-          initialScores: const [(config: defaultGameConfig, points: 11)],
-        ),
-      );
-      await tester.tap(find.text('Meilleurs scores'));
-      await tester.pumpAndSettle();
-      expect(find.text('Survival'), findsOneWidget);
-      expect(find.text('Time Attack'), findsOneWidget);
-      expect(find.text('Aucun score'), findsOneWidget);
-      expect(find.text('Normal'), findsNWidgets(2));
-      expect(find.text('Mirror'), findsOneWidget);
-      final ys = [
-        for (final score in [12, 11, 10])
-          tester.getCenter(find.text('$score pts')).dy,
-      ];
-      expect(ys[0], lessThan(ys[1]));
-      expect(ys[1], lessThan(ys[2]));
-      await tester.tap(find.text('Jouer').first);
-      await tester.pumpAndSettle();
-      expect(
-        tester.widget<GameDialog>(find.byType(GameDialog)).initialChoice.mode,
-        GameMode.survival,
-      );
-    },
-  );
+  testWidgets('each mode lists Normal, 2×2 and Mirror in fixed order', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ColorGameApp(saveRecord: (_, _) async {}, initialRecords: records),
+    );
+    await tester.tap(find.text('Meilleurs scores'));
+    await tester.pumpAndSettle();
+    var previousY = 0.0;
+    for (final (index, mode) in [GameMode.survival, GameMode.sprint].indexed) {
+      final heading = tester.getCenter(find.text(mode.label)).dy;
+      expect(heading, greaterThan(previousY));
+      previousY = heading;
+      for (final board in [
+        BoardKind.normal,
+        BoardKind.twoByTwo,
+        BoardKind.mirror,
+      ]) {
+        final labels = find.text(board.label);
+        expect(labels, findsNWidgets(2));
+        final y = tester.getCenter(labels.at(index)).dy;
+        final points = records[(mode: mode, board: board)]!;
+        final value = find.text('$points ${points == 1 ? "pt" : "pts"}');
+        expect(tester.getCenter(value).dy, closeTo(y, 1));
+        expect(y, greaterThan(previousY));
+        previousY = y;
+      }
+    }
+    await tester.tap(find.text('Jouer').first);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<GameDialog>(find.byType(GameDialog)).initialChoice.mode,
+      GameMode.survival,
+    );
+  });
 }
