@@ -11,12 +11,16 @@ class AnswerFeedback extends StatefulWidget {
     super.key,
     required this.id,
     required this.answer,
+    this.message,
+    this.detail,
     required this.leaving,
     required this.onDismissed,
   });
 
   final Object id;
   final Answer answer;
+  final String? message;
+  final String? detail;
   final bool leaving;
   final VoidCallback onDismissed;
 
@@ -28,7 +32,14 @@ class _AnswerFeedbackState extends State<AnswerFeedback>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   var _motion = _FeedbackMotion.entrance;
-  ({Answer answer, double opacity, double offset})? _outgoing;
+  ({
+    Answer answer,
+    String? message,
+    String? detail,
+    double opacity,
+    double offset,
+  })?
+  _outgoing;
 
   @override
   void initState() {
@@ -52,6 +63,8 @@ class _AnswerFeedbackState extends State<AnswerFeedback>
       // If a replacement interrupts the fade, preserve its current appearance.
       _outgoing = (
         answer: oldWidget.answer,
+        message: oldWidget.message,
+        detail: oldWidget.detail,
         opacity: 1 - exit,
         offset: -0.22 * exit,
       );
@@ -91,7 +104,11 @@ class _AnswerFeedbackState extends State<AnswerFeedback>
     final correct = widget.answer == Answer.correct;
     final banner = Semantics(
       liveRegion: true,
-      child: _AnswerBanner(correct: correct),
+      child: AnswerBanner(
+        correct: correct,
+        message: widget.message,
+        detail: widget.detail,
+      ),
     );
     if (MediaQuery.disableAnimationsOf(context)) {
       return widget.leaving ? const SizedBox.shrink() : banner;
@@ -118,8 +135,10 @@ class _AnswerFeedbackState extends State<AnswerFeedback>
                     child: Opacity(
                       opacity: outgoing.opacity,
                       child: ExcludeSemantics(
-                        child: _AnswerBanner(
+                        child: AnswerBanner(
                           correct: outgoing.answer == Answer.correct,
+                          message: outgoing.message,
+                          detail: outgoing.detail,
                         ),
                       ),
                     ),
@@ -168,10 +187,17 @@ class _AnswerFeedbackState extends State<AnswerFeedback>
   }
 }
 
-class _AnswerBanner extends StatelessWidget {
-  const _AnswerBanner({required this.correct});
+class AnswerBanner extends StatelessWidget {
+  const AnswerBanner({
+    super.key,
+    required this.correct,
+    this.message,
+    this.detail,
+  });
 
   final bool correct;
+  final String? message;
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
@@ -200,7 +226,7 @@ class _AnswerBanner extends StatelessWidget {
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  correct ? 'Bien vu !' : 'Raté !',
+                  message ?? (correct ? 'Bien vu !' : 'Raté !'),
                   style: TextStyle(
                     color: foreground,
                     fontSize: 18,
@@ -208,15 +234,17 @@ class _AnswerBanner extends StatelessWidget {
                   ),
                 ),
               ),
-              if (correct)
+              if (detail case final text?) ...[
+                const SizedBox(width: 8),
                 Text(
-                  '+1 s',
+                  text,
                   style: TextStyle(
                     color: foreground,
                     fontSize: 22,
                     fontWeight: FontWeight.w900,
                   ),
                 ),
+              ],
             ],
           ),
         ),

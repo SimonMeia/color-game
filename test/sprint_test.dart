@@ -29,19 +29,24 @@ void main() {
   });
 
   test('a miss advances the board with the same score and difficulty', () {
-    final game = GameSession(Random(42), mode: GameMode.sprint);
+    final game = GameSession(Random(42), config: defaultGameConfig);
     for (var index = 0; index < 3; index++) {
-      expect(game.select(game.board.target), Answer.correct);
+      expect(
+        game.select(game.board.groups.single.target),
+        TileResult.levelSolved,
+      );
       game.nextRound();
     }
-    expect(game.board.size, 4);
-    final miss = (game.board.target + 1) % game.board.playableCells.length;
-    expect(game.select(miss), Answer.wrong);
-    expect(game.select(game.board.target), isNull);
+    expect(game.board.columns, 4);
+    final miss =
+        (game.board.groups.single.target + 1) %
+        game.board.groups.single.playableCells.length;
+    expect(game.select(miss), TileResult.wrong);
+    expect(game.select(game.board.groups.single.target), isNull);
     expect(game.score, 3);
     expect(game.round, 4);
     game.nextRound();
     expect(game.round, 5);
-    expect(game.board.size, 4);
+    expect(game.board.columns, 4);
   });
 }

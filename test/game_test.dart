@@ -32,18 +32,23 @@ void main() {
       final game = GameSession(Random(42));
       expect(game.select(-1), isNull);
       for (var score = 1; score <= 25; score++) {
-        expect(game.select(game.board.target), Answer.correct);
-        expect(game.select(game.board.target), isNull);
+        expect(
+          game.select(game.board.groups.single.target),
+          TileResult.levelSolved,
+        );
+        expect(game.select(game.board.groups.single.target), isNull);
         expect(game.score, score);
         expect(game.round, score);
         game.nextRound();
         expect(game.round, score + 1);
       }
-      expect(game.board.size, 10);
-      final wrong = (game.board.target + 1) % game.board.playableCells.length;
-      expect(game.select(wrong), Answer.wrong);
+      expect(game.board.columns, 10);
+      final wrong =
+          (game.board.groups.single.target + 1) %
+          game.board.groups.single.playableCells.length;
+      expect(game.select(wrong), TileResult.wrong);
       game.nextRound();
-      expect(game.select(game.board.target), isNull);
+      expect(game.select(game.board.groups.single.target), isNull);
       expect(game.score, 25);
     },
   );

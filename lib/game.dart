@@ -1,8 +1,38 @@
 import 'dart:math';
 
+import 'color_packs.dart';
+import 'sprint.dart';
+
 enum Answer { correct, wrong }
 
-enum GameMode { classic, sprint }
+enum TileResult { groupSolved, levelSolved, wrong }
+
+enum GameMode {
+  classic('Classique'),
+  sprint('Time Attack'),
+  survival('Survival');
+
+  const GameMode(this.label);
+
+  final String label;
+}
+
+enum BoardKind {
+  normal('Normal'),
+  twoByTwo('2×2'),
+  mirror('Mirror');
+
+  const BoardKind(this.label);
+
+  final String label;
+}
+
+typedef GameConfig = ({GameMode mode, BoardKind board});
+typedef CellAddress = ({int group, int index});
+typedef CellPair = (CellAddress, CellAddress);
+
+const defaultGameConfig = (mode: GameMode.sprint, board: BoardKind.normal);
+const playableModes = [GameMode.survival, GameMode.sprint];
 
 final class Level {
   const Level(this.size, this.lightnessDifference);
@@ -29,131 +59,272 @@ Level levelForScore(int score) {
 }
 
 final class Board {
-  Board.square({
-    required this.size,
+  Board({
+    required this.columns,
+    required this.rows,
     required this.target,
     required this.baseColor,
     required this.targetColor,
   }) : playableCells = List.unmodifiable(
-         List.generate(size * size, (index) => index),
+         List.generate(columns * rows, (index) => index),
        );
 
-  final int size;
+  final int columns;
+  final int rows;
   final List<int> playableCells;
   final int target;
   final int baseColor;
   final int targetColor;
 
   int colorAt(int index) => index == target ? targetColor : baseColor;
+
+  Answer? resolve(int index) {
+    if (!playableCells.contains(index)) return null;
+    return index == target ? Answer.correct : Answer.wrong;
+  }
+}
+
+final class Playfield {
+  Playfield._(List<Board> groups, {required this.groupColumns})
+    : groups = List.unmodifiable(groups);
+
+  final List<Board> groups;
+  final int groupColumns;
+  final Set<int> _solved = {};
+
+  int get groupRows => groups.length ~/ groupColumns;
+  int get columns => groups.first.columns * groupColumns;
+  int get rows => groups.first.rows * groupRows;
+  int get solvedCount => _solved.length;
+  bool isSolved(int group) => _solved.contains(group);
+
+  int visualIndex(CellAddress cell) {
+    final group = groups[cell.group];
+    final row =
+        (cell.group ~/ groupColumns) * group.rows + cell.index ~/ group.columns;
+    final column =
+        (cell.group % groupColumns) * group.columns +
+        cell.index % group.columns;
+    return row * columns + column;
+  }
+
+  Answer? _answerAt(CellAddress cell) =>
+      cell.group >= 0 && cell.group < groups.length
+      ? groups[cell.group].resolve(cell.index)
+      : null;
+
+  TileResult? _select(CellAddress cell) {
+    if (isSolved(cell.group)) return null;
+    switch (_answerAt(cell)) {
+      case null:
+        return null;
+      case Answer.wrong:
+        return TileResult.wrong;
+      case Answer.correct:
+        _solved.add(cell.group);
+        return solvedCount == groups.length
+            ? TileResult.levelSolved
+            : TileResult.groupSolved;
+    }
+  }
 }
 
 final class GameSession {
-  GameSession(this._random, {this.mode = GameMode.classic}) {
-    _board = generateBoard(levelForScore(0), _random);
+  static const startingLives = 3;
+
+  GameSession(
+    this._random, {
+    this.config = (mode: GameMode.classic, board: BoardKind.normal),
+    this.colorPack = ColorPack.classic,
+  }) {
+    _board = _generateBoard();
+    _clock = mode == GameMode.survival ? _survivalClock() : SprintClock();
   }
 
   final Random _random;
-  final GameMode mode;
-  late Board _board;
+  final GameConfig config;
+  final ColorPack colorPack;
+  late Playfield _board;
+  late Countdown _clock;
   int _score = 0;
   int _round = 1;
-  int _correctAnswers = 0;
+  int _lives = startingLives;
   Answer? _answer;
-  int? _selection;
+  CellAddress? _selection;
+  CellPair? _pairSelection;
 
-  Board get board => _board;
+  GameMode get mode => config.mode;
+  Playfield get board => _board;
   int get score => _score;
   int get round => _round;
-  bool get hasNextRound =>
-      _answer == Answer.correct ||
-      (_answer == Answer.wrong && mode == GameMode.sprint);
+  int get lives => _lives;
+  Duration get remaining => _clock.remaining;
+  Duration get timeLimit => _clock.limit;
+  bool get finished => switch (mode) {
+    GameMode.classic => _answer == Answer.wrong,
+    GameMode.sprint => _clock.expired,
+    GameMode.survival => _lives == 0,
+  };
   Answer? get answer => _answer;
-  int? get selection => _selection;
+  CellAddress? get selection => _selection;
+  CellPair? get pairSelection => _pairSelection;
 
-  Answer? select(int index) {
-    if (_answer != null || !_board.playableCells.contains(index)) return null;
-    _selection = index;
-    if (index == _board.target) {
-      _score++;
-      _correctAnswers++;
-      return _answer = Answer.correct;
+  Answer? elapse(Duration elapsed) {
+    if (finished || mode == GameMode.classic) return null;
+    if (mode == GameMode.survival && _answer != null) return null;
+    _clock.elapse(elapsed);
+    if (mode == GameMode.survival && _clock.expired) {
+      return _recordAnswer(Answer.wrong);
     }
-    return _answer = Answer.wrong;
-  }
-
-  void nextRound() {
-    if (!hasNextRound) return;
-    _round++;
-    _board = generateBoard(levelForScore(_correctAnswers), _random);
-    _answer = null;
-    _selection = null;
-  }
-}
-
-// The entries use OKLCH lightness, chroma and hue in degrees.
-const _palette = [
-  (0.56, 0.140, 23.0),
-  (0.59, 0.130, 48.0),
-  (0.65, 0.125, 90.0),
-  (0.56, 0.130, 145.0),
-  (0.55, 0.105, 186.0),
-  (0.54, 0.108, 231.0),
-  (0.55, 0.150, 278.0),
-  (0.56, 0.142, 315.0),
-];
-
-Board generateBoard(Level level, Random random) {
-  final (lightness, initialChroma, hue) =
-      _palette[random.nextInt(_palette.length)];
-  final targetLightness = random.nextBool()
-      ? lightness + level.lightnessDifference
-      : lightness - level.lightnessDifference;
-  final angle = hue * pi / 180;
-
-  // Reduce the same amount of chroma for both colors if either leaves sRGB.
-  // This preserves the lightness difference and avoids clipping one color.
-  var chroma = initialChroma;
-  while (chroma > 0.001) {
-    final a = chroma * cos(angle);
-    final b = chroma * sin(angle);
-    final base = _oklabToSrgb(lightness, a, b);
-    final target = _oklabToSrgb(targetLightness, a, b);
-    if (base != null && target != null && base != target) {
-      return Board.square(
-        size: level.size,
-        target: random.nextInt(level.size * level.size),
-        baseColor: base,
-        targetColor: target,
-      );
-    }
-    chroma *= 0.85;
-  }
-
-  throw StateError(
-    'Could not generate two distinct sRGB colors for this level.',
-  );
-}
-
-int? _oklabToSrgb(double lightness, double a, double b) {
-  final l = _cube(lightness + 0.3963377774 * a + 0.2158037573 * b);
-  final m = _cube(lightness - 0.1055613458 * a - 0.0638541728 * b);
-  final s = _cube(lightness - 0.0894841775 * a - 1.2914855480 * b);
-
-  final red = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
-  final green = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
-  final blue = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
-  if ([red, green, blue].any((channel) => channel < 0 || channel > 1)) {
     return null;
   }
 
-  return 0xff000000 | _encode(red) << 16 | _encode(green) << 8 | _encode(blue);
+  TileResult? select(int index, {int group = 0}) {
+    if (finished || _answer != null || config.board == BoardKind.mirror) {
+      return null;
+    }
+    final cell = (group: group, index: index);
+    final result = _board._select(cell);
+    switch (result) {
+      case TileResult.levelSolved:
+        _selection = cell;
+        _recordAnswer(Answer.correct);
+      case TileResult.wrong:
+        _selection = cell;
+        _recordAnswer(Answer.wrong);
+      case TileResult.groupSolved || null:
+        break;
+    }
+    return result;
+  }
+
+  Answer? selectPair(CellPair pair) {
+    if (finished || _answer != null || config.board != BoardKind.mirror) {
+      return null;
+    }
+    final (first, second) = pair;
+    if (first.group == second.group) return null;
+    final firstAnswer = _board._answerAt(first);
+    final secondAnswer = _board._answerAt(second);
+    if (firstAnswer == null || secondAnswer == null) return null;
+    _pairSelection = pair;
+    return _recordAnswer(
+      firstAnswer == Answer.correct && secondAnswer == Answer.correct
+          ? Answer.correct
+          : Answer.wrong,
+    );
+  }
+
+  Answer _recordAnswer(Answer answer) {
+    if (answer == Answer.correct) {
+      _score++;
+      final clock = _clock;
+      if (mode == GameMode.sprint && clock is SprintClock) clock.reward();
+    } else if (mode == GameMode.survival) {
+      _lives--;
+    }
+    return _answer = answer;
+  }
+
+  void nextRound() {
+    if (finished || _answer == null) return;
+    if (mode != GameMode.survival || _answer == Answer.correct) _round++;
+    _board = _generateBoard();
+    _answer = null;
+    _selection = null;
+    _pairSelection = null;
+    if (mode == GameMode.survival) _clock = _survivalClock();
+  }
+
+  SurvivalClock _survivalClock() => switch (config.board) {
+    BoardKind.normal => SurvivalClock(_score),
+    BoardKind.twoByTwo => SurvivalClock(
+      _score,
+      initialTime: const Duration(seconds: 8),
+      minimumTime: const Duration(seconds: 3),
+    ),
+    BoardKind.mirror => SurvivalClock(
+      _score,
+      initialTime: const Duration(seconds: 7),
+      minimumTime: const Duration(seconds: 3),
+    ),
+  };
+
+  Playfield _generateBoard() => switch (config.board) {
+    BoardKind.normal => Playfield._([
+      generateBoard(levelForScore(_score), _random, pack: colorPack),
+    ], groupColumns: 1),
+    BoardKind.twoByTwo => _generateTwoByTwo(_score, _random, colorPack),
+    BoardKind.mirror => _generateMirror(_score, _random, colorPack),
+  };
 }
 
-double _cube(double value) => value * value * value;
+Board generateBoard(
+  Level level,
+  Random random, {
+  ColorPack pack = ColorPack.classic,
+}) => _generateBoardWithColor(
+  level,
+  random,
+  pack.colors[random.nextInt(pack.colors.length)],
+);
 
-int _encode(double channel) {
-  final encoded = channel <= 0.0031308
-      ? 12.92 * channel
-      : 1.055 * pow(channel, 1 / 2.4) - 0.055;
-  return (encoded * 255).round();
+Playfield _generateTwoByTwo(int score, Random random, ColorPack pack) {
+  final level = Level(
+    min(4, 2 + score ~/ 3),
+    levelForScore(score).lightnessDifference,
+  );
+  final colors = pack.colors.toList();
+  return Playfield._([
+    for (var group = 0; group < 4; group++)
+      _generateBoardWithColor(
+        level,
+        random,
+        colors.removeAt(random.nextInt(colors.length)),
+      ),
+  ], groupColumns: 2);
 }
+
+Playfield _generateMirror(int score, Random random, ColorPack pack) {
+  final columns = min(4, 2 + score ~/ 3);
+  final rows = columns + 2;
+  final (base, target) = _generateColorPair(
+    levelForScore(score).lightnessDifference,
+    random,
+    pack.colors[random.nextInt(pack.colors.length)],
+  );
+  return Playfield._([
+    for (var group = 0; group < 2; group++)
+      Board(
+        columns: columns,
+        rows: rows,
+        target: random.nextInt(columns * rows),
+        baseColor: base,
+        targetColor: target,
+      ),
+  ], groupColumns: 2);
+}
+
+Board _generateBoardWithColor(Level level, Random random, OklchColor color) {
+  final (base, target) = _generateColorPair(
+    level.lightnessDifference,
+    random,
+    color,
+  );
+  return Board(
+    columns: level.size,
+    rows: level.size,
+    target: random.nextInt(level.size * level.size),
+    baseColor: base,
+    targetColor: target,
+  );
+}
+
+(int, int) _generateColorPair(
+  double lightnessDifference,
+  Random random,
+  OklchColor color,
+) => paletteColorPair(
+  color,
+  random.nextBool() ? lightnessDifference : -lightnessDifference,
+);

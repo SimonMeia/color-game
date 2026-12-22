@@ -1,9 +1,17 @@
 # Color Game
 
-Jeu de nuances en Flutter. Trouve la case différente avant la fin du chrono.
-Tu démarres avec 10 secondes. Une bonne réponse donne 1 point et 1 seconde
-supplémentaire. Le record est enregistré sur l’appareil et le jeu fonctionne
-hors ligne.
+Repère la nuance différente dans ce jeu Flutter hors ligne.
+
+- **Survival** commence avec trois vies. Une erreur ou un chrono à zéro coûte une vie.
+- **Time Attack** commence avec dix secondes. Chaque plateau réussi rapporte un point et une seconde.
+
+Choisis un plateau **Normal**, **2×2** ou **Mirror**. Les aperçus de la fenêtre
+« Nouvelle partie » montrent les gestes à réaliser. La page « Personnalisation »
+permet de tester les palettes et les animations ensemble.
+
+Le jeu conserve sur l’appareil les trois meilleures parties de chaque mode,
+tous plateaux confondus, ainsi que le record de chaque combinaison de mode et
+de plateau.
 
 ## Développement
 
@@ -23,7 +31,10 @@ est conservé dans une branche d’archive.
 
 Les versions prêtes à installer sont disponibles dans les
 [releases GitHub](https://github.com/SimonMeia/color-game/releases).
-La V1 utilise la signature de développement pour la distribution directe sur GitHub.
+Les builds de développement s’installent séparément sous le nom **Color Game Dev**
+et disposent de leurs propres données. L’APK de release utilise la clé de
+développement locale. Pour que les mises à jour Android conservent les données,
+les builds successifs doivent utiliser la même clé de signature.
 
 ```sh
 flutter build apk --release
