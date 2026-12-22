@@ -36,10 +36,9 @@ android {
             applicationIdSuffix = ".dev"
             manifestPlaceholders["appLabel"] = "Color Game Dev"
         }
+        // Production signing happens outside Gradle in an isolated Actions job.
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = null
         }
     }
 }

@@ -47,8 +47,11 @@ app.*.map.json
 # Local-only build configuration and former Vue checkout artifacts
 /.env
 /.env.*
-/*.jks
-/*.keystore
+*.jks
+*.keystore
+*.p12
+*.pfx
+key.properties
 /node_modules/
 /mobile/
 

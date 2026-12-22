@@ -34,4 +34,4 @@ flutter test
    flutter build apk --release --dart-define-from-file=.env.rustrak.json
    ```
 
-L’APK est généré dans `build/app/outputs/flutter-apk/app-release.apk` et utilise la signature de développement pour l’installation directe. Le DSN reste hors du dépôt Git et est intégré à l’APK à la compilation. Pour compiler sans télémétrie, utilise `flutter build apk --release`.
+L’APK est généré dans `build/app/outputs/flutter-apk/app-release.apk` sans signature. Le workflow Android release signe et publie les versions taguées via GitHub Actions. Ne réactive pas la signature de développement pour les releases. Le DSN reste hors du dépôt Git et est intégré à l’APK à la compilation. Pour compiler sans télémétrie, utilise `flutter build apk --release`.
